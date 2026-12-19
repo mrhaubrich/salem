@@ -112,7 +112,7 @@ fn reply(req: &Value) -> Value {
 
 pub fn serve() -> Result<()> {
     for line in io::stdin().lock().lines() {
-        let response = match serde_json::from_str::<Value>(&line?) {
+        let response = match crate::strict::parse(line?.as_bytes()) {
             Ok(req) if req.get("id").is_some() => reply(&req),
             Ok(_) => continue,
             Err(_) => {

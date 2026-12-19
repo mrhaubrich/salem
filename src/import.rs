@@ -74,6 +74,9 @@ fn sources(base: &Path) -> Vec<String> {
             }
         }
     }
+    for name in [".beads/issues.jsonl",".taskmaster/tasks/tasks.json"]{
+        if crate::model::check::scoped(base,name).is_ok(){found.push(name.to_owned());}
+    }
     found.sort();
     found
 }
@@ -102,8 +105,10 @@ pub fn preview(base: &Path, args: &Value) -> Result<Value> {
     let input = fs::read_to_string(path)?;
     let digest = blake3::hash(input.as_bytes()).to_hex().to_string();
     let mut tasks = Vec::new();
-    if source == "backlog.json" {
-        let rows: Vec<Row> = serde_json::from_str(&input)?;
+    if matches!(source,".beads/issues.jsonl"|".taskmaster/tasks/tasks.json"){
+        tasks=external(source,&input,&digest)?;
+    }else if source == "backlog.json" {
+        let rows: Vec<Row> = serde_json::from_value(crate::strict::parse(input.as_bytes())?)?;
         for r in rows {
             let deps: Vec<_> = r.requires.iter().map(|n| format!("T{n}")).collect();
             tasks.push(json!({"id":format!("T{}",r.id),"phase":r.phase,
@@ -148,4 +153,39 @@ pub fn preview(base: &Path, args: &Value) -> Result<Value> {
         bail!("no supported tasks found");
     }
     Ok(json!({"preview":true,"digest":digest,"tasks":tasks}))
+}
+fn external(source:&str,input:&str,digest:&str)->Result<Vec<Value>>{
+    let beads=source.ends_with("jsonl");
+    let rows:Vec<Value>=if beads {
+        input.lines().filter(|s|!s.trim().is_empty()).map(|line|crate::strict::parse(line.as_bytes())).collect::<serde_json::Result<_>>()?
+    }else{
+        let doc=crate::strict::parse(input.as_bytes())?;
+        ensure!(doc.get("version").is_none(),"review versioned Task Master data before importing");
+        let rows=doc.get("tasks").or_else(||doc["master"].get("tasks")).context("expected a tasks array")?;
+        serde_json::from_value(rows.clone())?
+    };
+    let key=|v:&Value|->Result<String>{
+        if let Some(s)=v.as_str(){return Ok(s.to_owned());}
+        Ok(format!("T{}",v.as_u64().context("invalid source ID")?))
+    };
+    let mut out=Vec::new();
+    for r in rows{
+        let id=key(&r["id"])?;
+        let title=r["title"].as_str().context("missing title")?;
+        let mut deps=Vec::new();
+        if let Some(xs)=r.get("dependencies").filter(|v|!v.is_null()){
+            for dep in xs.as_array().context("invalid dependencies")? {
+                if beads {
+                    if dep["type"]=="blocks"{deps.push(key(&dep["depends_on_id"])?);}
+                }else{deps.push(key(dep)?);}
+            }
+        }
+        let complete=matches!(r["status"].as_str(),Some("closed"|"done"|"completed"));
+        let objective=format!("{} {}",title,r["description"].as_str().unwrap_or(""));
+        out.push(json!({"id":id,"phase":"Imported","requires":deps,
+            "objective":objective.trim(),"acceptance":r["testStrategy"].as_str().filter(|s|!s.is_empty()).unwrap_or("Independent review required"),
+            "steps":["Reconcile implementation","Verify acceptance"],"importance":3,"difficulty":3,
+            "origin":{"source":source,"digest":digest,"key":r["id"],"reported_complete":complete}}));
+    }
+    Ok(out)
 }

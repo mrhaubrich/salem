@@ -26,7 +26,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     }
     paths.sort();
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/3");
+    fingerprint.update(b"salem/cache/4");
     let mut records = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         ensure!(
@@ -57,7 +57,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
             "gap or conflict in journal"
         );
         ensure!(fs::symlink_metadata(&path)?.is_file(), "unsafe event");
-        let v: Value = serde_json::from_slice(&bytes)?;
+        let v: Value = crate::strict::parse(&bytes)?;
         let body = &v["body"];
         let digest = hash(body);
         ensure!(
@@ -66,7 +66,9 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         );
         state.apply(body["op"].as_str().unwrap_or(""), &body["args"])?;
         ensure!(state.revision == n, "duplicate event");
-        if let Some(until)=body["lease_until"].as_u64(){state.lease_until=Some(until);}
+        if let Some(until) = body["lease_until"].as_u64() {
+            state.lease_until = Some(until);
+        }
         state.digest = digest;
     }
     Ok((state, fingerprint))
@@ -74,7 +76,10 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
     ensure!(!op.starts_with('_'), "reserved operation");
-    ensure!(args.is_object() || args.is_null(),"expected object arguments");
+    ensure!(
+        args.is_object() || args.is_null(),
+        "expected object arguments"
+    );
     if op == "validate" {
         let mut preview = State::default();
         let mut proposal = args.clone();
@@ -82,7 +87,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(
+    let read_only = op=="merge-preview" || matches!(
         op,
         "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
     );
@@ -128,6 +133,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
         "invalid plan_id"
     );
+    if op=="sync" {return crate::gitops::sync(base,id,args);}
     let cache = root.join("cache").join(format!("{id}.sqlite3"));
     let dir = if id == "default" {
         root.join("events")
@@ -167,7 +173,10 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
-        if op=="context"{return state.compile(base,args);}
+        if op=="merge-preview" {return state.reimport(&crate::import::preview(base,args)?);}
+        if op == "context" {
+            return state.compile(base, args);
+        }
         if op == "audit" {
             return state.audit(base);
         }
@@ -181,10 +190,27 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
-    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
-    if let Some(until)=state.lease_until{
-        if op=="takeover"{ensure!(now>=until,"lease is still valid");}
-        else if matches!(op,"next"|"checkpoint"|"complete"|"block"|"intent"|"reconcile"){ensure!(now<until,"lease expired; reconcile and take over");}
+    let incoming;
+    let (op,args)=if op=="reimport"{
+        let upstream=crate::import::preview(base,args)?;
+        ensure!(upstream["digest"]==args["digest"],"source changed since preview");
+        let result=state.reimport(&upstream)?;
+        ensure!(result["conflicts"]==json!([]),"conflicting migration; inspect merge-preview");
+        incoming=json!({"revision":args["revision"],"tasks":result["tasks"],"baseline":upstream["tasks"]});
+        ("_merged",&incoming)
+    }else{(op,args)};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    if let Some(until) = state.lease_until {
+        if op == "takeover" {
+            ensure!(now >= until, "lease is still valid");
+        } else if matches!(
+            op,
+            "next" | "checkpoint" | "complete" | "block" | "intent" | "reconcile"
+        ) {
+            ensure!(now < until, "lease expired; reconcile and take over");
+        }
     }
     if op == "handoff" {
         return crate::handoff::create(base, &dir, id, args, &state);
@@ -203,10 +229,16 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         (op, args)
     };
     state.apply(op, args)?;
-    if state.revision!=before && matches!(op,"next"|"checkpoint"|"takeover") && args.get("lease_seconds").is_some(){
-        let ttl=args["lease_seconds"].as_u64().unwrap_or(0);
-        ensure!((1..=86400).contains(&ttl) && args["worker"].is_string(),"lease requires a worker and 1..86400 seconds");
-        state.lease_until=Some(now+ttl);
+    if state.revision != before
+        && matches!(op, "next" | "checkpoint" | "takeover")
+        && args.get("lease_seconds").is_some()
+    {
+        let ttl = args["lease_seconds"].as_u64().unwrap_or(0);
+        ensure!(
+            (1..=86400).contains(&ttl) && args["worker"].is_string(),
+            "lease requires a worker and 1..86400 seconds"
+        );
+        state.lease_until = Some(now + ttl);
     }
     let result = state.summary()?;
     if state.revision != before {

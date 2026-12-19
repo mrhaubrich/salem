@@ -38,3 +38,58 @@ with tempfile.TemporaryDirectory() as d:
     run('checkpoint',revision=5,worker='w',step=1,note='safe')
     assert run('status')['revision']==6
 print('source, tokens, patch, isolation and reconciliation passed')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)/'repo'
+    root.mkdir()
+    def git(*a):
+        return subprocess.check_output(['git',*a],cwd=root,text=True).strip()
+    git('init','-q','-b','main')
+    git('config','user.name','Test')
+    git('config','user.email','test@example.invalid')
+    git('commit','--allow-empty','-qm','first')
+    remote=Path(d)/'remote.git'
+    git('init','-q','--bare',str(remote))
+    git('remote','add','origin',str(remote))
+    run('plan',revision=0,tasks=[task('A',files=['a.txt'])])
+    run('next',revision=1)
+    (root/'a.txt').write_text('v1')
+    a=run('handoff',revision=2,files=['a.txt'])
+    run('sync',True,remote='origin',commit='wrong')
+    assert not git('ls-remote','origin')
+    for _ in range(2):
+        assert run('sync',remote='origin',commit=a['commit'])['remote_confirmed']
+    assert git('ls-remote','origin').split()[0]==a['commit']
+    (root/'a.txt').write_text('v2')
+    b=run('handoff',revision=2,files=['a.txt'])
+    git('push','-q','origin','HEAD:refs/heads/other')
+    assert run('sync',remote='origin',commit=b['commit'])['remote_confirmed']
+    assert git('show',b['commit']+':a.txt')=='v2'
+    duplicate=subprocess.run([binary,'status','--json'],input='{"plan_id":"a","plan_id":"b"}',cwd=root,text=True,capture_output=True)
+    assert duplicate.returncode!=0
+print('remote confirmation and duplicate rejection passed')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)
+    src=root/'.beads/issues.jsonl'
+    src.parent.mkdir()
+    def rewrite(title):
+        src.write_text(json.dumps(dict(id='bd-a',title=title,status='closed'))+'\n')
+        return run('migrate',source='.beads/issues.jsonl')
+    first=rewrite('one')
+    run('import',source='.beads/issues.jsonl',revision=0,digest=first['digest'])
+    local=first['tasks'][0]|dict(importance=5)
+    run('patch',revision=1,upsert=[local])
+    second=rewrite('two')
+    params=dict(source='.beads/issues.jsonl',revision=2,digest=second['digest'])
+    result=run('merge-preview',**params)
+    assert not result['conflicts'] and result['tasks'][0]['importance']==5
+    run('reimport',**params)
+    assert run('context',id='bd-a')['objective']=='two'
+    run('patch',revision=3,upsert=[local|dict(objective='conflict')])
+    third=rewrite('three')
+    run('reimport',True,source='.beads/issues.jsonl',revision=4,digest=third['digest'])
+    assert run('status')['revision']==4
+    tm=root/'.taskmaster/tasks/tasks.json'
+    tm.parent.mkdir(parents=True)
+    tm.write_text('{"master":{"tasks":[{"id":1,"title":"first"},{"id":2,"title":"next","dependencies":[1]}]}}')
+    assert run('migrate',source='.taskmaster/tasks/tasks.json')['tasks'][1]['requires']==['T1']
+print('external migration, preservation and conflict handling passed')
