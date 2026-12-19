@@ -7,7 +7,7 @@ Use GitHub main as the base for further collaboration.
 ## Evidence
 
 - The SQLite ordering query passed 279 differential cases including the 28-task backlog.
-- Rust compilation, Clippy, formatting and acceptance tests require a Rust host or a confirmed CI run. No release is certified.
+- Linux CI run 3 passed compilation, Clippy, Rust unit tests and all Python suites. Its formatting diff was applied for the following run. No release is certified.
 - Run the README test sequence. Keep Cargo.lock after the first successful resolution. Check the exact revision on GitHub Actions before claiming results.
 
 ## Remaining work by roadmap area

@@ -1,14 +1,14 @@
-mod install;
 mod import;
+mod install;
+mod mcp;
 mod model;
 mod store;
-mod mcp;
 
 use anyhow::Result;
-use serde_json::{json,Value};
+use serde_json::{json, Value};
 
-fn main()->Result<()> {
-    let op=std::env::args().nth(1).unwrap_or_default();
+fn main() -> Result<()> {
+    let op = std::env::args().nth(1).unwrap_or_default();
     match op.as_str(){
         ""|"help"|"--help"|"-h"=>println!("salem install-skill DIR | remove-skill DIR | status | detect | migrate | simulate | context | impact | invalidate | validate | mcp | plan | next | checkpoint | complete | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{

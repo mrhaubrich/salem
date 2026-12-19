@@ -26,11 +26,13 @@ pub struct Task {
     constraints: Vec<String>,
     #[serde(default)]
     files: Vec<String>,
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     origin: Option<Value>,
 }
 
-fn unit_effort() -> u32 { 1 }
+fn unit_effort() -> u32 {
+    1
+}
 
 #[derive(Default)]
 pub struct State {
@@ -45,8 +47,11 @@ pub struct State {
 }
 
 fn nonempty(v: &Value, k: &str) -> Result<String> {
-    Ok(v[k].as_str().filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| anyhow::anyhow!("missing {k}"))?.to_owned())
+    Ok(v[k]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("missing {k}"))?
+        .to_owned())
 }
 
 impl State {
@@ -55,11 +60,31 @@ impl State {
         let tasks: Vec<Task> = serde_json::from_value(v["tasks"].clone())?;
         ensure!(!tasks.is_empty(), "empty plan");
         for t in tasks {
-            ensure!(!t.id.is_empty() && t.id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)), "invalid ID");
-            ensure!(!t.steps.is_empty() && t.steps.iter().all(|s| !s.trim().is_empty()), "invalid steps");
-            ensure!([&t.phase, &t.objective, &t.acceptance].iter().all(|s| !s.trim().is_empty()), "incomplete contract");
-            ensure!((1..=5).contains(&t.importance) && (1..=5).contains(&t.difficulty), "score outside 1..5");
-            ensure!(t.requires.iter().collect::<BTreeSet<_>>().len()==t.requires.len(), "duplicate prerequisite");
+            ensure!(
+                !t.id.is_empty()
+                    && t.id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+                "invalid ID"
+            );
+            ensure!(
+                !t.steps.is_empty() && t.steps.iter().all(|s| !s.trim().is_empty()),
+                "invalid steps"
+            );
+            ensure!(
+                [&t.phase, &t.objective, &t.acceptance]
+                    .iter()
+                    .all(|s| !s.trim().is_empty()),
+                "incomplete contract"
+            );
+            ensure!(
+                (1..=5).contains(&t.importance) && (1..=5).contains(&t.difficulty),
+                "score outside 1..5"
+            );
+            ensure!(
+                t.requires.iter().collect::<BTreeSet<_>>().len() == t.requires.len(),
+                "duplicate prerequisite"
+            );
             self.status.insert(t.id.clone(), "pending".into());
             ensure!(self.tasks.insert(t.id.clone(), t).is_none(), "duplicate ID");
         }
@@ -68,22 +93,38 @@ impl State {
         for t in self.tasks.values() {
             ensure!(t.effort > 0, "zero effort");
             for symbol in &t.provides {
-                ensure!(!symbol.trim().is_empty() && producers.insert(symbol.clone(), t.id.clone()).is_none(), "empty or duplicate producer");
+                ensure!(
+                    !symbol.trim().is_empty()
+                        && producers.insert(symbol.clone(), t.id.clone()).is_none(),
+                    "empty or duplicate producer"
+                );
             }
             if let Some(parent) = &t.parent {
                 ensure!(self.tasks.contains_key(parent), "unknown parent {parent}");
-                children.entry(parent.clone()).or_default().push(t.id.clone());
+                children
+                    .entry(parent.clone())
+                    .or_default()
+                    .push(t.id.clone());
                 self.groups.insert(parent.clone());
             }
         }
         for t in self.tasks.values_mut() {
             for symbol in &t.uses {
-                let id = producers.get(symbol).ok_or_else(|| anyhow::anyhow!("no producer for {symbol}"))?;
-                if id != &t.id && !t.requires.contains(id) { t.requires.push(id.clone()); }
+                let id = producers
+                    .get(symbol)
+                    .ok_or_else(|| anyhow::anyhow!("no producer for {symbol}"))?;
+                if id != &t.id && !t.requires.contains(id) {
+                    t.requires.push(id.clone());
+                }
             }
         }
         // Inherit external prerequisites before adding bottom-up integration gates.
-        let mut parents: Vec<_> = self.tasks.values().filter(|t| t.parent.is_none()).map(|t| t.id.clone()).collect();
+        let mut parents: Vec<_> = self
+            .tasks
+            .values()
+            .filter(|t| t.parent.is_none())
+            .map(|t| t.id.clone())
+            .collect();
         let mut visited = 0;
         while let Some(id) = parents.pop() {
             visited += 1;
@@ -92,13 +133,17 @@ impl State {
                 for child in ids {
                     let t = self.tasks.get_mut(child).expect("indexed child");
                     for r in &inherited {
-                        if !ids.contains(r) && !t.requires.contains(r) { t.requires.push(r.clone()); }
+                        if !ids.contains(r) && !t.requires.contains(r) {
+                            t.requires.push(r.clone());
+                        }
                     }
                     parents.push(child.clone());
                 }
                 let parent = self.tasks.get_mut(&id).expect("indexed parent");
                 for child in ids {
-                    if !parent.requires.contains(child) { parent.requires.push(child.clone()); }
+                    if !parent.requires.contains(child) {
+                        parent.requires.push(child.clone());
+                    }
                 }
             }
         }
@@ -113,7 +158,9 @@ impl State {
         let mut ready = BTreeSet::new();
         for t in self.tasks.values() {
             count.insert(t.id.as_str(), t.requires.len());
-            if t.requires.is_empty() { ready.insert(t.id.as_str()); }
+            if t.requires.is_empty() {
+                ready.insert(t.id.as_str());
+            }
             for id in &t.requires {
                 ensure!(self.tasks.contains_key(id), "unknown prerequisite {id}");
                 followers.entry(id.as_str()).or_default().push(&t.id);
@@ -126,7 +173,9 @@ impl State {
                 for &next in ids {
                     let n = count.get_mut(next).expect("indexed follower");
                     *n -= 1;
-                    if *n == 0 { ready.insert(next); }
+                    if *n == 0 {
+                        ready.insert(next);
+                    }
                 }
             }
         }
@@ -138,14 +187,19 @@ impl State {
         ensure!(self.tasks.contains_key(&id), "unknown task");
         let mut ids = BTreeSet::from([id]);
         for name in self.order()? {
-            if self.tasks[&name].requires.iter().any(|r| ids.contains(r)) { ids.insert(name); }
+            if self.tasks[&name].requires.iter().any(|r| ids.contains(r)) {
+                ids.insert(name);
+            }
         }
         Ok(ids)
     }
 
     fn context(&self, id: &str) -> Result<Value> {
-        let task = self.tasks.get(id).ok_or_else(|| anyhow::anyhow!("unknown task"))?;
-        let (step,note) = self.progress.get(id).cloned().unwrap_or_default();
+        let task = self
+            .tasks
+            .get(id)
+            .ok_or_else(|| anyhow::anyhow!("unknown task"))?;
+        let (step, note) = self.progress.get(id).cloned().unwrap_or_default();
         let mut ancestors = Vec::new();
         let mut parent = task.parent.as_ref();
         while let Some(key) = parent {
@@ -159,121 +213,172 @@ impl State {
         data["note"] = json!(note);
         data["state"] = json!(self.status[id]);
         data["integration"] = json!(self.groups.contains(id));
-        data["tier"] = json!(match task.difficulty {1|2=>"small",3=>"medium",_=>"review"});
+        data["tier"] = json!(match task.difficulty {
+            1 | 2 => "small",
+            3 => "medium",
+            _ => "review",
+        });
         Ok(data)
     }
 
     pub fn inspect(&self, op: &str, args: &Value) -> Result<Value> {
         let mut data = match op {
-            "context" => self.context(&nonempty(args,"id")?)?,
+            "context" => self.context(&nonempty(args, "id")?)?,
             "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
             "simulate" => json!({"order":self.order()?,"ready":self.ready()?}),
             _ => return self.summary(),
         };
         data["revision"] = json!(self.revision);
         if let Some(limit) = args.get("budget_bytes") {
-            ensure!(data.to_string().len() as u64 <= limit.as_u64().unwrap_or(0), "mandatory context exceeds budget");
+            ensure!(
+                data.to_string().len() as u64 <= limit.as_u64().unwrap_or(0),
+                "mandatory context exceeds budget"
+            );
         }
         Ok(data)
     }
 
     fn ready(&self) -> Result<Vec<String>> {
-        let db=rusqlite::Connection::open_in_memory()?;
+        let db = rusqlite::Connection::open_in_memory()?;
         db.execute_batch(include_str!("schema.sql"))?;
         for t in self.tasks.values() {
-            db.execute("INSERT INTO task VALUES (?1,?2,?3)",
-                rusqlite::params![t.id,t.importance,self.status[&t.id]])?;
+            db.execute(
+                "INSERT INTO task VALUES (?1,?2,?3)",
+                rusqlite::params![t.id, t.importance, self.status[&t.id]],
+            )?;
         }
         for t in self.tasks.values() {
             for id in &t.requires {
-                db.execute("INSERT INTO dependency VALUES (?1,?2)", rusqlite::params![t.id,id])?;
+                db.execute(
+                    "INSERT INTO dependency VALUES (?1,?2)",
+                    rusqlite::params![t.id, id],
+                )?;
             }
         }
-        let mut query=db.prepare(include_str!("rank.sql"))?;
-        let rows=query.query_map([], |r| r.get::<_,String>(0))?;
+        let mut query = db.prepare(include_str!("rank.sql"))?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     pub fn apply(&mut self, op: &str, v: &Value) -> Result<()> {
         if let Some(value) = v.get("operation_id") {
-            let key = value.as_str().filter(|s| !s.trim().is_empty()).ok_or_else(||anyhow::anyhow!("invalid operation_id"))?;
-            let fingerprint = blake3::hash(json!([op,v]).to_string().as_bytes()).to_hex().to_string();
+            let key = value
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| anyhow::anyhow!("invalid operation_id"))?;
+            let fingerprint = blake3::hash(json!([op, v]).to_string().as_bytes())
+                .to_hex()
+                .to_string();
             if let Some(old) = self.requests.get(key) {
                 ensure!(old == &fingerprint, "operation_id conflict");
                 return Ok(());
             }
-            self.requests.insert(key.to_owned(),fingerprint);
+            self.requests.insert(key.to_owned(), fingerprint);
         }
-        ensure!(v["revision"].as_u64()==Some(self.revision as u64), "revision mismatch");
+        ensure!(
+            v["revision"].as_u64() == Some(self.revision as u64),
+            "revision mismatch"
+        );
         match op {
             "plan" => self.plan(v)?,
             "invalidate" => {
-                let note = nonempty(v,"note")?;
-                for id in self.affected(nonempty(v,"id")?)? {
-                    if self.active.as_ref() == Some(&id) { self.active = None; }
-                    if self.status[&id] != "blocked" {
-                        self.status.insert(id.clone(),"pending".into());
+                let note = nonempty(v, "note")?;
+                for id in self.affected(nonempty(v, "id")?)? {
+                    if self.active.as_ref() == Some(&id) {
+                        self.active = None;
                     }
-                    self.progress.insert(id,(0,note.clone()));
+                    if self.status[&id] != "blocked" {
+                        self.status.insert(id.clone(), "pending".into());
+                    }
+                    self.progress.insert(id, (0, note.clone()));
                 }
             }
             "next" => {
-                if self.active.is_some() { return Ok(()); }
-                let id = self.ready()?.first().ok_or_else(||anyhow::anyhow!("no eligible task"))?.to_string();
-                self.status.insert(id.clone(),"running".into());
+                if self.active.is_some() {
+                    return Ok(());
+                }
+                let id = self
+                    .ready()?
+                    .first()
+                    .ok_or_else(|| anyhow::anyhow!("no eligible task"))?
+                    .to_string();
+                self.status.insert(id.clone(), "running".into());
                 self.active = Some(id);
             }
             "verify" | "unblock" => {
-                let id = nonempty(v,"id")?;
-                let (from,to) = if op=="verify" {("reported","verified")} else {("blocked","pending")};
-                ensure!(self.status.get(&id).map(String::as_str)==Some(from), "invalid transition");
-                nonempty(v,"evidence")?;
-                self.status.insert(id,to.into());
+                let id = nonempty(v, "id")?;
+                let (from, to) = if op == "verify" {
+                    ("reported", "verified")
+                } else {
+                    ("blocked", "pending")
+                };
+                ensure!(
+                    self.status.get(&id).map(String::as_str) == Some(from),
+                    "invalid transition"
+                );
+                nonempty(v, "evidence")?;
+                self.status.insert(id, to.into());
             }
             "checkpoint" | "block" | "complete" => {
-                let id = self.active.clone().ok_or_else(||anyhow::anyhow!("no active task"))?;
+                let id = self
+                    .active
+                    .clone()
+                    .ok_or_else(|| anyhow::anyhow!("no active task"))?;
                 let p = self.progress.entry(id.clone()).or_default();
                 let total = self.tasks[&id].steps.len();
-                if op=="checkpoint" {
-                    ensure!(v["step"].as_u64()==Some((p.0+1) as u64) && p.0<total, "expected next step");
-                    *p=(p.0+1,nonempty(v,"note")?);
+                if op == "checkpoint" {
+                    ensure!(
+                        v["step"].as_u64() == Some((p.0 + 1) as u64) && p.0 < total,
+                        "expected next step"
+                    );
+                    *p = (p.0 + 1, nonempty(v, "note")?);
                 } else {
-                    let status = if op=="complete" {
-                        ensure!(p.0==total, "unfinished steps");
-                        p.1=nonempty(v,"evidence")?;
+                    let status = if op == "complete" {
+                        ensure!(p.0 == total, "unfinished steps");
+                        p.1 = nonempty(v, "evidence")?;
                         "reported"
                     } else {
-                        p.1=nonempty(v,"note")?;
+                        p.1 = nonempty(v, "note")?;
                         "blocked"
                     };
-                    self.status.insert(id,status.into());
-                    self.active=None;
+                    self.status.insert(id, status.into());
+                    self.active = None;
                 }
             }
             _ => bail!("unknown operation"),
         }
-        self.revision+=1;
+        self.revision += 1;
         Ok(())
     }
 
     pub fn summary(&self) -> Result<Value> {
-        let active = self.active.as_deref().map(|id|self.context(id)).transpose()?;
+        let active = self
+            .active
+            .as_deref()
+            .map(|id| self.context(id))
+            .transpose()?;
         let mut total = 0u64;
         let mut verified = 0u64;
         let mut steps = 0;
         let mut done = 0;
         for t in self.tasks.values() {
-            if self.groups.contains(&t.id) { continue; }
+            if self.groups.contains(&t.id) {
+                continue;
+            }
             total += u64::from(t.effort);
             steps += t.steps.len();
-            done += self.progress.get(&t.id).map_or(0, |p|p.0);
-            if self.status[&t.id] == "verified" { verified += u64::from(t.effort); }
+            done += self.progress.get(&t.id).map_or(0, |p| p.0);
+            if self.status[&t.id] == "verified" {
+                verified += u64::from(t.effort);
+            }
         }
-        Ok(json!({"revision":self.revision,"active":active,"ready":self.ready()?,
+        Ok(
+            json!({"revision":self.revision,"active":active,"ready":self.ready()?,
             "progress":{"total_effort":total,"verified_effort":verified,"total_steps":steps,"recorded_steps":done},
             "complete":!self.tasks.is_empty() && self.status.values().all(|s|s=="verified"),
             "reported":self.status.values().filter(|s|s.as_str()=="reported").count(),
-            "states":self.status}))
+            "states":self.status}),
+        )
     }
 }
 
@@ -305,15 +410,21 @@ mod tests {
     #[test]
     fn a_report_is_not_verification() {
         let mut s = State::default();
-        s.apply("plan", &json!({"revision":0,"tasks":[task("A")]})).unwrap();
+        s.apply("plan", &json!({"revision":0,"tasks":[task("A")]}))
+            .unwrap();
         s.apply("next", &json!({"revision":1})).unwrap();
         let step = json!({"revision":2,"operation_id":"first","step":1,"note":"done"});
         s.apply("checkpoint", &step).unwrap();
         s.apply("checkpoint", &step).unwrap();
         assert_eq!(s.revision, 3);
-        s.apply("complete", &json!({"revision":3,"evidence":"log"})).unwrap();
+        s.apply("complete", &json!({"revision":3,"evidence":"log"}))
+            .unwrap();
         assert_eq!(s.summary().unwrap()["complete"], false);
-        s.apply("verify", &json!({"revision":4,"id":"A","evidence":"reviewed"})).unwrap();
+        s.apply(
+            "verify",
+            &json!({"revision":4,"id":"A","evidence":"reviewed"}),
+        )
+        .unwrap();
         assert_eq!(s.summary().unwrap()["complete"], true);
     }
 }

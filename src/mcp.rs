@@ -1,9 +1,9 @@
 use crate::store;
 use anyhow::Result;
 use serde_json::{json, Value};
-use std::io::{self,BufRead,Write};
+use std::io::{self, BufRead, Write};
 
-fn tools()->Vec<Value>{
+fn tools() -> Vec<Value> {
     [
         ("status","Inspect the current plan",vec![]),
         ("detect","List planning source candidates",vec![]),
@@ -48,31 +48,38 @@ fn tools()->Vec<Value>{
     }).collect()
 }
 
-fn reply(req:&Value)->Value{
-    let id=&req["id"];
-    let p=&req["params"];
-    let result=match req["method"].as_str().unwrap_or(""){
-        "initialize"=>json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+fn reply(req: &Value) -> Value {
+    let id = &req["id"];
+    let p = &req["params"];
+    let result = match req["method"].as_str().unwrap_or("") {
+        "initialize" => json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},
             "serverInfo":{"name":"salem","version":env!("CARGO_PKG_VERSION")}}),
-        "ping"=>json!({}),
-        "tools/list"=>json!({"tools":tools()}),
-        "tools/call" if tools().iter().any(|t|t["name"]==p["name"])=>{
-            let res=store::run(p["name"].as_str().unwrap_or(""),&p["arguments"]);
-            let failed=res.is_err();
-            let text=match res{Ok(v)=>v.to_string(),Err(e)=>e.to_string()};
+        "ping" => json!({}),
+        "tools/list" => json!({"tools":tools()}),
+        "tools/call" if tools().iter().any(|t| t["name"] == p["name"]) => {
+            let res = store::run(p["name"].as_str().unwrap_or(""), &p["arguments"]);
+            let failed = res.is_err();
+            let text = match res {
+                Ok(v) => v.to_string(),
+                Err(e) => e.to_string(),
+            };
             json!({"isError":failed,"content":[{"type":"text","text":text}]})
         }
-        _=>return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"unknown method or tool"}}),
+        _ => {
+            return json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"unknown method or tool"}})
+        }
     };
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
-pub fn serve()->Result<()>{
-    for line in io::stdin().lock().lines(){
-        let response=match serde_json::from_str::<Value>(&line?){
-            Ok(req) if req.get("id").is_some()=>reply(&req),
-            Ok(_)=>continue,
-            Err(_)=>json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}),
+pub fn serve() -> Result<()> {
+    for line in io::stdin().lock().lines() {
+        let response = match serde_json::from_str::<Value>(&line?) {
+            Ok(req) if req.get("id").is_some() => reply(&req),
+            Ok(_) => continue,
+            Err(_) => {
+                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}})
+            }
         };
         println!("{response}");
         io::stdout().flush()?;

@@ -6,7 +6,7 @@ Git-native planning for coding agents · Apache-2.0 · experimental Rust source
 
 One plan per workspace with recursive tasks, planned symbols and integration checks. CLI and experimental stdio MCP share a journal, in-memory SQLite projection and deterministic ordering by importance, number of newly unlocked tasks and ID. Dependencies require explicit verification. Difficulty selects a suggested executor tier. No application files are modified by the runtime.
 
-This snapshot has not been compiled. Only SQL differential tests and package integrity checks have run locally. Linux is the initial target. On a Rust machine with Cargo registry access run the following from the repository root.
+GitHub Actions builds and tests the alpha on Linux. See the [Check workflow](https://github.com/mrhaubrich/salem/actions/workflows/check.yml) for revision-specific results. Linux is the initial target. On a Rust machine with Cargo registry access run the following from the repository root.
 
 ```sh
 cargo generate-lockfile
