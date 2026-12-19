@@ -109,6 +109,7 @@ impl State {
         if candidate.get("policy").is_none() {
             candidate["policy"] = json!(self.policy);
         }
+        if candidate.get("registry").is_none(){candidate["registry"]=self.registry.clone();}
         next.plan(&candidate)?;
         let mut changed = BTreeSet::new();
         for id in next.order()? {
@@ -123,7 +124,7 @@ impl State {
                 }
                 false
             });
-            if self.tasks.get(&id) != Some(task)
+            if self.registry!=next.registry || self.tasks.get(&id) != Some(task)
                 || inherited
                 || task.requires.iter().any(|k| changed.contains(k))
             {
@@ -136,11 +137,13 @@ impl State {
                 if let Some(ev) = self.evidence.get(&id) {
                     next.evidence.insert(id.clone(), ev.clone());
                 }
+                if let Some(n)=self.failures.get(&id){next.failures.insert(id.clone(),*n);}
                 if let Some(age) = self.age.get(&id) {
                     next.age.insert(id, *age);
                 }
             }
         }
+        next.effects=std::mem::take(&mut self.effects);
         next.requests = std::mem::take(&mut self.requests);
         next.revision = self.revision;
         next.digest = std::mem::take(&mut self.digest);

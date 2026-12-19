@@ -26,7 +26,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     }
     paths.sort();
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/2");
+    fingerprint.update(b"salem/cache/3");
     let mut records = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         ensure!(
@@ -66,6 +66,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         );
         state.apply(body["op"].as_str().unwrap_or(""), &body["args"])?;
         ensure!(state.revision == n, "duplicate event");
+        if let Some(until)=body["lease_until"].as_u64(){state.lease_until=Some(until);}
         state.digest = digest;
     }
     Ok((state, fingerprint))
@@ -73,6 +74,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
     ensure!(!op.starts_with('_'), "reserved operation");
+    ensure!(args.is_object() || args.is_null(),"expected object arguments");
     if op == "validate" {
         let mut preview = State::default();
         let mut proposal = args.clone();
@@ -82,7 +84,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     }
     let read_only = matches!(
         op,
-        "audit" | "queue" | "status" | "context" | "impact" | "simulate"
+        "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
     );
     let cwd = std::env::current_dir()?;
     let base = cwd
@@ -165,6 +167,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
+        if op=="context"{return state.compile(base,args);}
         if op == "audit" {
             return state.audit(base);
         }
@@ -178,6 +181,11 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
+    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    if let Some(until)=state.lease_until{
+        if op=="takeover"{ensure!(now>=until,"lease is still valid");}
+        else if matches!(op,"next"|"checkpoint"|"complete"|"block"|"intent"|"reconcile"){ensure!(now<until,"lease expired; reconcile and take over");}
+    }
     if op == "handoff" {
         return crate::handoff::create(base, &dir, id, args, &state);
     }
@@ -195,9 +203,14 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         (op, args)
     };
     state.apply(op, args)?;
+    if state.revision!=before && matches!(op,"next"|"checkpoint"|"takeover") && args.get("lease_seconds").is_some(){
+        let ttl=args["lease_seconds"].as_u64().unwrap_or(0);
+        ensure!((1..=86400).contains(&ttl) && args["worker"].is_string(),"lease requires a worker and 1..86400 seconds");
+        state.lease_until=Some(now+ttl);
+    }
     let result = state.summary()?;
     if state.revision != before {
-        let body = json!({"schema":1,"prior":state.digest,"op":op,"args":args});
+        let body = json!({"schema":1,"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));
         let tmp = dir.join(format!(".{}.tmp", std::process::id()));

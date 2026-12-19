@@ -1,3 +1,7 @@
+#[path="advanced.rs"]
+mod advanced;
+#[path="source.rs"]
+pub(crate) mod source;
 #[path = "check.rs"]
 pub(crate) mod check;
 #[path = "policy.rs"]
@@ -54,6 +58,12 @@ fn unit_effort() -> u32 {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
+    registry:Value,
+    original:Vec<Task>,
+    pending_effect:Value,
+    effects:BTreeSet<String>,
+    pub lease_until:Option<u64>,
+    failures:BTreeMap<String,u32>,
     evidence: BTreeMap<String, Value>,
     imported: Option<(usize, String)>,
     policy: String,
@@ -83,6 +93,7 @@ impl State {
         ensure!(self.tasks.is_empty(), "plan already exists");
         let tasks: Vec<Task> = serde_json::from_value(v["tasks"].clone())?;
         ensure!(!tasks.is_empty(), "empty plan");
+        self.contracts(v,&tasks)?;
         self.configure(v, &tasks)?;
         for t in tasks {
             ensure!(
@@ -242,11 +253,13 @@ impl State {
         let mut data = json!(task);
         data["ancestors"] = json!(ancestors);
         data["step"] = json!(step);
+        let failures=self.failures.get(id).copied().unwrap_or_default();
+        data["failed_checks"]=json!(failures);
         data["last_check"] = json!(self.evidence.get(id));
         data["note"] = json!(note);
         data["state"] = json!(self.status[id]);
         data["integration"] = json!(self.groups.contains(id));
-        data["tier"] = json!(match task.difficulty {
+        data["tier"] = json!(match task.difficulty.saturating_add((failures.min(2)*2) as u8) {
             1 | 2 => "small",
             3 => "medium",
             _ => "review",
@@ -298,6 +311,7 @@ impl State {
 
     pub fn inspect(&self, op: &str, args: &Value) -> Result<Value> {
         let mut data = match op {
+            "batch"=>self.batch(args)?,
             "queue" => self.queue(args)?,
             "context" => self.context(&nonempty(args, "id")?)?,
             "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
@@ -365,13 +379,18 @@ impl State {
             v["revision"].as_u64() == Some(self.revision as u64),
             "revision mismatch"
         );
-        if matches!(op, "next" | "block" | "checkpoint" | "complete") && self.worker.is_some() {
+        if !self.pending_effect.is_null(){
+            ensure!(matches!(op,"takeover"|"reconcile"|"next"),"reconcile the pending intent first");
+        }
+        if matches!(op, "intent" | "reconcile" | "next" | "block" | "checkpoint" | "complete") && self.worker.is_some() {
             ensure!(
                 self.worker.as_deref() == v["worker"].as_str(),
                 "active work belongs to another worker"
             );
         }
         match op {
+            "patch"=>self.patch(v)?,
+            "intent"|"reconcile"=>self.intent(op,v)?,
             "revise" => self.revise(v)?,
             "takeover" => {
                 ensure!(self.active.is_some(), "nothing to reclaim");
@@ -440,6 +459,7 @@ impl State {
                 if v["result"]["passed"] == true {
                     self.status.insert(id.clone(), "verified".to_owned());
                 }
+                if v["result"]["passed"]==true{self.failures.remove(&id);}else{*self.failures.entry(id.clone()).or_default()+=1;}
                 self.evidence.insert(id, v["result"].clone());
             }
             "verify" | "unblock" => {
@@ -489,6 +509,7 @@ impl State {
             }
             _ => bail!("unknown operation"),
         }
+        if self.active.is_none() || op=="takeover"{self.lease_until=None;}
         self.revision += 1;
         Ok(())
     }
@@ -516,7 +537,7 @@ impl State {
         }
         Ok(
             json!({"revision":self.revision,"active":active,"ready":self.ready()?,
-            "policy":self.policy,"worker":self.worker,"milestones":self.milestones(),
+            "pending_effect":self.pending_effect,"lease_until":self.lease_until,"policy":self.policy,"worker":self.worker,"milestones":self.milestones(),
             "progress":{"total_effort":total,"verified_effort":verified,"total_steps":steps,"recorded_steps":done},
             "complete":!self.tasks.is_empty() && self.status.values().all(|s|s=="verified"),
             "reported":self.status.values().filter(|s|s.as_str()=="reported").count(),

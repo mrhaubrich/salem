@@ -11,6 +11,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tests/repository.py
-      - run: cargo generate-lockfile
-      - run: sed "s/^/LOCKFILE /" Cargo.lock
-      - run: cargo check --locked
+      - run: cargo fmt --check > /tmp/formatting || cat /tmp/formatting
+      - run: cargo build --locked
+      - run: cargo test --locked
+      - run: python3 tests/sql.py
+      - run: python3 tests/acceptance.py
+      - run: python3 tests/features.py
+      - run: python3 tests/runtime.py
+      - run: python3 tests/advanced.py
+      - run: python3 tests/benchmark.py
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: test ! -s /tmp/formatting

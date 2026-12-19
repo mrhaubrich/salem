@@ -5,6 +5,9 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("batch","Preview compatible tasks with disjoint declared files",vec![]),
+        ("intent","Journal planned external effect before starting",vec!["revision","key","note"]),
+        ("reconcile","Resolve a pending effect as applied or absent",vec!["revision","key","outcome","evidence"]),
         ("queue","Page task IDs and status",vec![]),
         ("status","Inspect the current plan",vec![]),
         ("audit","Inspect stale verification inputs",vec![]),
@@ -35,16 +38,23 @@ fn tools() -> Vec<Value> {
                 _=>json!({"type":"string"}),
             };
         }
+        if name=="batch"{props["limit"]=json!({"type":"integer","minimum":1,"maximum":32});}
+        if matches!(name,"next"|"checkpoint"){props["lease_seconds"]=json!({"type":"integer","minimum":1,"maximum":86400});}
         if name=="queue" {
             props["offset"]=json!({"type":"integer","minimum":0});
             props["limit"]=json!({"type":"integer","minimum":1,"maximum":200});
             props["format"]=json!({"type":"string","enum":["auto","json","toon"]});
         }
         props["plan_id"]=json!({"type":"string"});
-        if matches!(name,"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
+        if matches!(name,"intent"|"reconcile"|"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
         if required.contains(&"revision") { props["operation_id"]=json!({"type":"string"}); }
-        if name=="context" { props["budget_bytes"]=json!({"type":"integer","minimum":1}); }
+        if name=="context" {
+            props["symbols"]=json!({"type":"array","items":{"type":"string"}});
+            props["known"]=json!({"type":"string"});
+            props["budget_tokens"]=json!({"type":"integer","minimum":1});
+            props["budget_bytes"]=json!({"type":"integer","minimum":1}); }
         if required.contains(&"tasks") {
+            props["registry"]=json!({"type":"object"});
             props["policy"]=json!({"type":"string","enum":["global","strict","adaptive"]});
             let task=&mut props["tasks"]["items"]["properties"];
             task["origin"]=json!({"type":"object"});
