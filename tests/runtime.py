@@ -83,18 +83,12 @@ with tempfile.TemporaryDirectory() as d:
     git('add','README')
     staged=git('write-tree')
     head=git('rev-parse','HEAD')
-    run('handoff',True,revision=3,files=['README'])
-    result=run('handoff',revision=3,files=['file.txt'])
-    assert result['remote_confirmed']==False
+    run('complete',revision=3,evidence='review')
     assert git('write-tree')==staged and git('rev-parse','HEAD')==head
-    assert git('show',result['commit']+':README')=='base'
-    clone=pathlib.Path(d)/'clone'
-    git('clone','-q','--no-local','-b','salem/default',str(root),str(clone))
-    root=clone
-    assert run('next',revision=3)['active']['note']=='resume this'
-    assert (clone/'file.txt').read_text()=='unfinished'
-    assert not (clone/'.salem/cache').exists() or not git('ls-files','.salem/cache')
-print('clean Git handoff passed')
+    assert not git('branch','--list','salem/*')
+    assert not (root/'.gitignore').exists()
+    assert (root/'README').read_text()=='separate edits'
+print('dirty Git workspace and staging area preserved')
 with tempfile.TemporaryDirectory() as d:
     root=pathlib.Path(d)
     for client in ['codex','claude','copilot','vscode','opencode']:
@@ -169,3 +163,50 @@ with tempfile.TemporaryDirectory() as d:
     state=run('status')
     assert state['policy']=='adaptive' and state['worker']=='second'
 print('adaptive cross-phase ranking, worker takeover and policy replay passed')
+
+with tempfile.TemporaryDirectory() as d:
+    import os, sys
+    root=pathlib.Path(d)/'workspace'
+    root.mkdir()
+    (root/'source').write_text('task')
+    config=root/'config'
+    config.write_text('a')
+    external=pathlib.Path(d)/'toolchain'
+    external.write_text('bc')
+    trust=pathlib.Path(d)/'profile'
+    os.environ['SALEM_TRUST']=str(trust)
+    def check_profile(inputs,command='pass'):
+        profile=dict(workspace=str(root),checks={'unit':dict(
+            argv=[sys.executable,'-c',command],timeout_seconds=5,inputs=inputs)})
+        trust.write_text(json.dumps(profile))
+    run('plan',revision=0,tasks=[task('A',files=['source'],check='unit'),task('B',requires=['A'])])
+    run('next',revision=1)
+    run('checkpoint',revision=2,step=1,note='tested')
+    run('complete',revision=3,evidence='done')
+    alias=pathlib.Path(d)/'link'
+    alias.symlink_to(external)
+    for invalid in ['../toolchain',str(alias),'missing',str(root)]:
+        check_profile([invalid])
+        run('check',True,revision=4,id='A')
+    inputs=['config',str(external)]
+    check_profile(inputs,"open('config','w').write('changed')")
+    assert run('check',revision=4,id='A')['states']['A']=='reported'
+    assert not run('context',id='A')['last_check']['unchanged']
+    config.write_text('a')
+    check_profile(inputs)
+    assert run('check',revision=5,id='A')['states']['A']=='verified'
+    shutil.rmtree(root/'.salem/cache')
+    assert run('audit')['stale']==[]
+    assert all(str(external) not in p.read_text() for p in (root/'.salem/events').glob('*.json'))
+    external.write_text('c')
+    assert run('audit')['stale']==['A','B']
+    config.write_text('ab')
+    assert run('audit')['stale']==['A','B']
+    run('next',True,revision=6)
+    config.write_text('a')
+    external.write_text('bc')
+    assert run('audit')['stale']==[]
+    external.unlink()
+    assert run('audit')['stale']==['A','B']
+    del os.environ['SALEM_TRUST']
+print('Trusted configuration and toolchain fingerprints, cold replay and stale evidence passed')

@@ -121,12 +121,12 @@
   {
     "id": 13,
     "phase": "Execution",
-    "area": "git",
+    "area": "portability",
     "requires": [
       12
     ],
-    "deliverable": "Create scoped checkpoints and reconcile remote refs",
-    "test": "Fresh clone resumes exact pending step with original index preserved"
+    "deliverable": "Support private state, portable plans and user-managed journal transfers",
+    "test": "Restore matching sources and journal without Git or cache and resume the recorded step"
   },
   {
     "id": 14,

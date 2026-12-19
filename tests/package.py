@@ -1,9 +1,108 @@
-"""Run an installed Linux package in an isolated worktree against the public backlog."""
+"""Build a normalized archive and exercise it in an isolated workspace."""
+import argparse
+import gzip
+import hashlib
+import json
 from pathlib import Path
-import tempfile, subprocess, json, shutil
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+import zipfile
+import os
+
+if not __debug__:
+    raise SystemExit('Package checks require Python assertions')
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--build', action='store_true')
+parser.add_argument('--previous', type=Path)
+options = parser.parse_args()
+windows = platform.system() == 'Windows'
+system = {'Darwin': 'macos', 'Linux': 'linux', 'Windows': 'windows'}[platform.system()]
+cpu = {'AMD64': 'x86_64', 'aarch64': 'arm64'}.get(platform.machine(), platform.machine())
+target = f'{system}-{cpu}'
+exe = 'salem.exe' if windows else 'salem'
+archive = Path(f'salem-{target}' + ('.zip' if windows else '.tar.gz'))
+checksums = Path('SHA256SUMS')
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def pack(path):
+    root = Path('dist/salem')
+    assert (root/exe).is_file() and (root/'dependencies.json').is_file()
+    if windows:
+        with zipfile.ZipFile(path, 'w') as out:
+            for item in sorted(root.rglob('*')):
+                if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                    raise ValueError(f'unexpected archive entry {item}')
+                if item.is_file():
+                    info = zipfile.ZipInfo(item.relative_to(root.parent).as_posix())
+                    out.writestr(info, item.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+        return
+    with path.open('wb') as raw, gzip.GzipFile(filename='', fileobj=raw, mode='wb', mtime=0) as stream:
+        with tarfile.open(fileobj=stream, mode='w', format=tarfile.GNU_FORMAT) as tar:
+            for item in sorted(root.rglob('*')):
+                if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                    raise ValueError(f'unexpected archive entry {item}')
+                if item.is_dir():
+                    continue
+                info = tarfile.TarInfo(item.relative_to(root.parent).as_posix())
+                info.size = item.stat().st_size
+                info.mode = 0o755 if item == root/'salem' else 0o644
+                with item.open('rb') as src:
+                    tar.addfile(info, src)
+
+
+if options.build:
+    with tempfile.TemporaryDirectory() as staging:
+        first = Path(staging)/'first.tar.gz'
+        pack(first)
+        pack(archive)
+        assert digest(first) == digest(archive)
+    checksums.write_text(f'{digest(archive)}  {archive.name}\n')
+
+if checksums.read_text() != f'{digest(archive)}  {archive.name}\n':
+    raise SystemExit('Package checksum mismatch')
 with tempfile.TemporaryDirectory() as tmp:
-    subprocess.run(['tar','-xzf','salem-linux-x86_64.tar.gz','-C',tmp],check=True)
-    binary=Path(tmp)/'salem/salem'
+    if windows:
+        with zipfile.ZipFile(archive) as zp:
+            zp.extractall(tmp)
+    else:
+        subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
+    binary=Path(tmp)/'salem'/exe
+    version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
+    assert subprocess.check_output([binary, '--version'], cwd=tmp, text=True).strip() == 'salem ' + version
+    init = json.dumps(dict(jsonrpc='2.0', id=1, method='initialize', params={}))
+    reply = subprocess.check_output([binary, 'mcp'], cwd=tmp, input=init+'\n', text=True)
+    assert json.loads(reply)['result']['serverInfo']['version'] == version
+    for name in ['CHANGELOG.md', 'GUIDE.md', 'LICENSE', 'SECURITY.md', 'README.md']:
+        assert (binary.parent/name).read_bytes() == Path(name).read_bytes()
+    records = json.loads((binary.parent/'dependencies.json').read_text())
+    locked = tomllib.loads(Path('Cargo.lock').read_text())['package']
+    expected = {(p['name'], p['version']) for p in locked if 'source' in p}
+    assert expected and len(records) == len(expected)
+    assert {(r['name'], r['version']) for r in records} == expected
+    paths = [str(p).encode() for p in (Path.cwd(), Path.home()) if p != Path('/')]
+    for item in binary.parent.rglob('*'):
+        if item.is_file() and any(prefix + b'/' in item.read_bytes() for prefix in paths):
+            raise SystemExit(f'Build path in package: {item.relative_to(binary.parent)}')
+    for row in records:
+        assert row['license'] and row['bundled_notices']
+        for name in row['bundled_notices']:
+            assert digest(binary.parent/'third-party'/(row['name']+'-'+row['version'])/name) == row['notice_sha256'][name]
+    profile = Path(tmp)/'profile'
+    subprocess.check_output([binary, 'install-skill', profile], cwd=tmp)
+    skill = profile/'salem/SKILL.md'
+    assert skill.read_bytes() == (binary.parent/'skills/salem/SKILL.md').read_bytes()
+    subprocess.check_output([binary, 'remove-skill', profile], cwd=tmp)
+    assert not skill.exists()
     project=Path(tmp)/'project'
     project.mkdir()
     shutil.copyfile('backlog.json',project/'backlog.json')
@@ -22,4 +121,45 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run('checkpoint',revision=2,step=1,note='smoke test')['revision']==3
     shutil.rmtree(project/'.salem/cache')
     assert run('next',revision=3)['active']['note']=='smoke test'
-    print('Linux installation, self-import and replay passed')
+    # The Alpha 1 journal is portable even on systems without an older executable.
+    legacy = Path(tmp)/'legacy'
+    shutil.copytree(Path(__file__).parent/'fixtures/alpha1', legacy/'.salem/events')
+    def legacy_call(op, **args):
+        return json.loads(subprocess.check_output([binary, op], cwd=legacy, text=True,
+                                                  input=json.dumps(args)))
+    before = legacy_call('status')
+    assert before['revision'] == 3
+    backup = Path(tmp)/'backup'
+    shutil.copytree(legacy/'.salem', backup)
+    assert legacy_call('checkpoint', revision=3, step=2, note='upgrade')['revision'] == 4
+    (legacy/'.salem').rename(Path(tmp)/'newer')
+    shutil.copytree(backup, legacy/'.salem')
+    assert legacy_call('status') == before
+    local = Path(tmp)/'local release'
+    local.mkdir()
+    dest = Path(tmp)/'installed tools'
+    shutil.copy2(archive, local)
+    shutil.copy2(checksums, local)
+    env = os.environ | {'SALEM_RELEASE_DIR':str(local), 'SALEM_INSTALL_DIR':str(dest)}
+    install = (['pwsh', '-NoProfile', '-File', 'scripts/install.ps1', '-InstallDir', str(dest),
+                '-ReleaseDir', str(local), '-NoPath'] if windows else ['sh', 'scripts/install.sh'])
+    for _ in range(2):
+        subprocess.run(install, check=True, env=env)
+        assert digest(dest/exe) == digest(binary)
+    with (local/archive.name).open('ab') as stream:
+        stream.write(b'corrupt')
+    bad = subprocess.run(install, env=env, capture_output=True, text=True)
+    assert bad.returncode != 0 and 'checksum mismatch' in bad.stderr
+    assert digest(dest/exe) == digest(binary)
+    report = dict(target=target, version=version, artifact=archive.name, sha256=digest(archive),
+                  executable_sha256=digest(binary), repeated_pack=options.build,
+                  lock_sha256=digest(Path('Cargo.lock')), dependencies=len(records),
+                  inventory_sha256=digest(binary.parent/'dependencies.json'),
+                  installation='passed', rollback='fixture restored')
+    if options.previous:
+        prior = options.previous.resolve(strict=True)
+        subprocess.run([sys.executable, Path(__file__).with_name('upgrade.py'), prior, binary], check=True)
+        report.update(rollback='passed', previous_sha256=digest(prior))
+    print(json.dumps(report))
+    if options.build:
+        Path('package-report.json').write_text(json.dumps(report, indent=2)+'\n')

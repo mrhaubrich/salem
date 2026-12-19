@@ -42,7 +42,7 @@ fn render(client: &str, old: &str) -> Result<String> {
     let mut cfg: Value = if old.trim().is_empty() {
         json!({})
     } else {
-        serde_json::from_str(old)?
+        crate::strict::parse(old.as_bytes())?
     };
     let group = cfg
         .as_object_mut()
@@ -74,7 +74,7 @@ pub fn configure(client: &str, action: &str, path: &Path) -> Result<Value> {
     ensure!(path.is_absolute(), "pass absolute configuration path");
     let parent = path.parent().context("expected a file")?;
     ensure!(
-        parent.canonicalize()? == parent,
+        crate::canonical(parent)?,
         "expected existing canonical configuration directory"
     );
     let filename = path
@@ -82,7 +82,9 @@ pub fn configure(client: &str, action: &str, path: &Path) -> Result<Value> {
         .and_then(|s| s.to_str())
         .context("invalid filename")?;
     let backups = std::path::PathBuf::from(
-        std::env::var_os("HOME").context("HOME needed for private backups")?,
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .context("HOME needed for private backups")?,
     )
     .join(".local/state/salem/backups");
     ensure!(backups.is_absolute(), "HOME must be absolute");

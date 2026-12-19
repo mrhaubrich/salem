@@ -1,0 +1,7 @@
+[
+  {"adapter":"salem-backlog-v1","path":"backlog.json","id":"T1","input":"[{\"id\":1,\"phase\":\"test\",\"deliverable\":\"First\",\"test\":\"Checked\",\"requires\":[]}]"},
+  {"adapter":"taskmaster-json-v1","path":".taskmaster/tasks/tasks.json","id":"T1","input":"{\"tasks\":[{\"id\":1,\"title\":\"First\",\"status\":\"done\"}]}"},
+  {"adapter":"taskmaster-json-v1","path":".taskmaster/tasks/tasks.json","id":"T1","input":"{\"master\":{\"tasks\":[{\"id\":1,\"title\":\"First\"}]}}"},
+  {"adapter":"beads-jsonl-v1","path":".beads/issues.jsonl","id":"bd-1","input":"{\"id\":\"bd-1\",\"title\":\"First\",\"status\":\"closed\"}\n"},
+  {"adapter":"markdown-checklist-v1","path":"TODO.md","id":"L1","input":"- [x] First\n"}
+]

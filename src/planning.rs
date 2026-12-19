@@ -1,0 +1,300 @@
+use super::State;
+use anyhow::{ensure, Context, Result};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+fn bound(args: &Value, name: &str, default: u64, max: u64) -> Result<u64> {
+    let value = match args.get(name) {
+        None => default,
+        Some(v) => v.as_u64().unwrap_or_default(),
+    };
+    ensure!((1..=max).contains(&value), "{name} outside 1..{max}");
+    Ok(value)
+}
+
+// Declared paths are lexical scopes. Do not resolve a worker's future files on disk.
+fn scope(raw: &str) -> Option<PathBuf> {
+    let name = raw.replace('\\', "/").to_lowercase();
+    let mut out = PathBuf::new();
+    if name.starts_with('/') || name.contains(':') || name.chars().any(char::is_control) {
+        return None;
+    }
+    for part in name.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." | ".git" | ".salem" => return None,
+            _ => out.push(part),
+        }
+    }
+    (!out.as_os_str().is_empty()).then_some(out)
+}
+
+impl State {
+    pub(super) fn preview_change(&self, args: &Value) -> Result<Value> {
+        ensure!(args["revision"] == self.revision, "revision mismatch");
+        ensure!(
+            self.pending_effect.is_null(),
+            "reconcile the pending intent first"
+        );
+        ensure!(
+            !self.has_claims(),
+            "finish reservations before previewing revisions"
+        );
+        let full = args.get("tasks").is_some();
+        let partial = args.get("upsert").is_some() || args.get("remove").is_some();
+        ensure!(full != partial, "provide tasks or a patch");
+        let mut next = self.clone();
+        let affected = if full {
+            next.revise(args)?
+        } else {
+            next.patch(args)?
+        };
+        let mut added = Vec::new();
+        let mut changed = Vec::new();
+        let mut downstream = Vec::new();
+        for id in &affected {
+            match self.tasks.get(id) {
+                None => added.push(id),
+                Some(old)
+                    if old != &next.tasks[id]
+                        || self.registry_changed_for(&next, &next.tasks[id]) =>
+                {
+                    changed.push(id)
+                }
+                _ => downstream.push(id),
+            }
+        }
+        let removed: Vec<_> = self
+            .tasks
+            .keys()
+            .filter(|k| !next.tasks.contains_key(*k))
+            .collect();
+        // Keep all causal edges instead of enumerating exponentially many paths.
+        let mut causes = BTreeMap::new();
+        for id in &affected {
+            let task = &next.tasks[id];
+            let before = json!(self.tasks.get(id));
+            let after = json!(task);
+            let mut fields = BTreeMap::new();
+            if let Some(old) = before.as_object() {
+                let keys = old
+                    .keys()
+                    .chain(after.as_object().unwrap().keys())
+                    .collect::<BTreeSet<_>>();
+                for key in keys {
+                    if before[key] != after[key] {
+                        fields.insert(
+                            key.clone(),
+                            json!({"before":before[key],"after":after[key]}),
+                        );
+                    }
+                }
+            }
+            let via: BTreeSet<_> = task
+                .requires
+                .iter()
+                .filter(|k| affected.contains(*k))
+                .collect();
+            causes.insert(id,json!({"fields":fields,"via":via,
+                "inherited_from":self.changed_ancestor(&next,task),"registry":self.registry_changed_for(&next,task)}));
+        }
+        let mut lost = BTreeMap::new();
+        for id in affected.iter().chain(removed.iter().copied()) {
+            if let Some(status) = self.status.get(id) {
+                if status != "pending"
+                    || self.progress.contains_key(id)
+                    || self.evidence.contains_key(id)
+                    || self.failures.contains_key(id)
+                {
+                    lost.insert(id,json!({"state":status,"steps":self.progress.get(id).map_or(0,|p|p.0),
+                        "check_evidence":self.evidence.contains_key(id),"failed_checks":self.failures.get(id).copied().unwrap_or_default()}));
+                }
+            }
+        }
+        Ok(
+            json!({"preview":true,"operation":if full {"revise"} else {"patch"},
+            "causes":causes,"added":added,"removed":removed,"changed":changed,"indirect":downstream,
+            "registry_changed":self.registry != next.registry,"policy":next.policy,
+            "progress_at_risk":lost,"ready":next.ready()?}),
+        )
+    }
+
+    pub(super) fn batch(&self, args: &Value) -> Result<Value> {
+        self.constrained_batch(args, 32, &BTreeSet::new())
+    }
+
+    fn constrained_batch(
+        &self,
+        args: &Value,
+        workers: u64,
+        unavailable: &BTreeSet<&str>,
+    ) -> Result<Value> {
+        let limit = bound(args, "limit", 4, 32)?.min(workers);
+        let budget = bound(args, "effort_budget", u64::MAX, u64::MAX)?;
+        let mut ranking = self.ranked()?;
+        match args.get("profile").map(Value::as_str) {
+            None | Some(Some("default")) => {}
+            Some(Some("shortest")) => {
+                ranking.sort_by_key(|row| self.tasks[row["id"].as_str().unwrap()].effort)
+            }
+            Some(Some("critical")) => {
+                ranking.sort_by_key(|row| std::cmp::Reverse(row["path_effort"].as_u64()))
+            }
+            _ => anyhow::bail!("unknown batch profile"),
+        }
+        self.select_batch(ranking, limit, budget, unavailable)
+    }
+
+    pub(super) fn can_reserve(&self, id: &str) -> Result<bool> {
+        Ok(
+            self.select_batch(vec![json!({"id":id})], 1, u64::MAX, &BTreeSet::new())?["ids"][0]
+                == id,
+        )
+    }
+
+    fn select_batch(
+        &self,
+        ranking: Vec<Value>,
+        limit: u64,
+        budget: u64,
+        unavailable: &BTreeSet<&str>,
+    ) -> Result<Value> {
+        let mut ids = Vec::new();
+        let mut blocked = BTreeMap::new();
+        let mut skipped = Vec::new();
+        let mut paths: Vec<(PathBuf, &str)> = Vec::new();
+        let mut resources = BTreeMap::new();
+        let mut effort = 0;
+        for id in self.claims.keys() {
+            let task = &self.tasks[id];
+            for file in &task.files {
+                paths.push((scope(file).context("invalid reserved path")?, id));
+            }
+            resources.extend(task.resources.iter().map(|s| (s.clone(), id.as_str())));
+            effort += u64::from(task.effort);
+        }
+        let mut tiers = BTreeMap::new();
+        for id in self
+            .active
+            .iter()
+            .map(String::as_str)
+            .chain(ranking.iter().map(|r| r["id"].as_str().unwrap()))
+        {
+            let task = &self.tasks[id];
+            let keys: Option<BTreeSet<_>> = task.files.iter().map(|s| scope(s)).collect();
+            let reason = if !self.pending_effect.is_null() {
+                Some(json!({"reason":"pending_effect"}))
+            } else if task.files.is_empty() {
+                Some(json!({"reason":"missing_files"}))
+            } else if keys.is_none() {
+                Some(json!({"reason":"unsafe_scope"}))
+            } else if let Some(key) = task
+                .resources
+                .iter()
+                .find(|key| unavailable.contains(key.as_str()))
+            {
+                Some(json!({"reason":"unavailable_resource","resource":key}))
+            } else if u64::from(task.effort) > budget.saturating_sub(effort) {
+                Some(json!({"reason":"effort_budget"}))
+            } else if let Some((path, owner)) = paths.iter().find(|(p, _)| {
+                keys.iter()
+                    .flatten()
+                    .any(|q| q.starts_with(p) || p.starts_with(q))
+            }) {
+                Some(json!({"reason":"path_conflict","with":owner,"scope":path}))
+            } else if let Some((key, owner)) = task
+                .resources
+                .iter()
+                .find_map(|key| resources.get(key).map(|owner| (key, owner)))
+            {
+                Some(json!({"reason":"resource_conflict","with":owner,"resource":key}))
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                skipped.push(id);
+                blocked.insert(id, reason);
+                if self.active.as_deref() == Some(id) {
+                    break;
+                }
+                continue;
+            }
+            paths.extend(keys.unwrap().into_iter().map(|p| (p, id)));
+            resources.extend(task.resources.iter().map(|s| (s.clone(), id)));
+            effort += u64::from(task.effort);
+            tiers.insert(id, self.tier(task));
+            ids.push(id);
+            if ids.len() as u64 >= limit {
+                break;
+            }
+        }
+        Ok(
+            json!({"ids":ids,"skipped":skipped,"reasons":blocked,"effort":effort,"tiers":tiers,"preview":true}),
+        )
+    }
+
+    pub(super) fn waves(&self, args: &Value) -> Result<Value> {
+        let limit = bound(args, "waves", 1, 100)?;
+        let workers = bound(args, "workers", 32, 32)?;
+        let mut unavailable = BTreeSet::new();
+        if let Some(resources) = args.get("unavailable_resources") {
+            for item in resources
+                .as_array()
+                .context("unavailable_resources must be an array")?
+            {
+                let key = item
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .context("expected nonempty resource name")?;
+                ensure!(unavailable.insert(key), "duplicate unavailable resource");
+            }
+        }
+        let mut forecast = self.clone();
+        ensure!(
+            !self.has_claims(),
+            "finish reservations before forecasting waves"
+        );
+        let mut waves = Vec::new();
+        let mut effort = 0u64;
+        let mut stopped = Value::Null;
+        for _ in 0..limit {
+            let mut batch = forecast.constrained_batch(args, workers, &unavailable)?;
+            let ids = batch["ids"].as_array().context("missing batch")?;
+            if ids.is_empty() {
+                stopped = batch["reasons"].take();
+                break;
+            }
+            // One round per new wave. Resuming an active task alone costs no turn.
+            if forecast.policy == "adaptive" && ids.len() > usize::from(forecast.active.is_some()) {
+                for (candidate, _) in forecast.eligible() {
+                    *forecast.age.entry(candidate).or_default() += 1;
+                }
+            }
+            for id in ids {
+                forecast
+                    .status
+                    .insert(id.as_str().unwrap().to_owned(), "verified".into());
+            }
+            forecast.active = None;
+            effort += batch["effort"].as_u64().unwrap();
+            waves.push(batch);
+        }
+        let mut remaining = BTreeMap::new();
+        for (id, status) in &forecast.status {
+            if status == "verified" {
+                continue;
+            }
+            let waiting: Vec<_> = forecast.tasks[id]
+                .requires
+                .iter()
+                .filter(|k| forecast.status[*k] != "verified")
+                .collect();
+            remaining.insert(id, json!({"state":status,"waiting_for":waiting}));
+        }
+        Ok(
+            json!({"preview":true,"assumes_success":true,"waves":waves,"effort":effort,
+            "remaining":remaining,"stopped":stopped,"limit_reached":waves.len() as u64==limit && !remaining.is_empty()}),
+        )
+    }
+}

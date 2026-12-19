@@ -1,5 +1,13 @@
 name: Check
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish the tested Alpha 3 prerelease
+        default: false
 permissions:
   contents: read
 jobs:
@@ -18,37 +26,141 @@ jobs:
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
       - run: python3 tests/advanced.py
+      - run: python3 tests/migration.py
+      - run: python3 tests/planning.py
+      - run: python3 tests/aging.py
+      - run: python3 tests/adapt.py
+      - run: python3 tests/self_host.py
+      - run: python3 tests/claims.py
+      - run: python3 tests/mcp.py
+      - run: python3 tests/context.py
+      - run: python3 tests/recovery.py
+      - run: python3 tests/upgrade.py
+      - run: python3 tests/registry.py
+      - run: python3 tests/mapping.py
+      - run: python3 tests/assignments.py
+      - run: python3 tests/integration.py
+      - run: python3 tests/delta.py
+      - run: python3 tests/hosts.py
       - run: python3 tests/benchmark.py
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo fmt --check
       - name: Build Linux alpha and verify an isolated installation
         run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build/home --remap-path-prefix=$PWD=/build/salem"
+          export CFLAGS="-ffile-prefix-map=$HOME=/build/home -ffile-prefix-map=$PWD=/build/salem"
           cargo build --locked --release
+          python3 tests/wave_benchmark.py
           mkdir -p dist/salem
           install -m 0755 target/release/salem dist/salem/salem
-          cp README.md GUIDE.md LICENSE SECURITY.md dist/salem/
+          cp README.md GUIDE.md CHANGELOG.md LICENSE SECURITY.md dist/salem/
           cp -r skills examples dist/salem/
           python3 tests/notices.py
-          tar -C dist -czf salem-linux-x86_64.tar.gz salem
-          sha256sum salem-linux-x86_64.tar.gz > SHA256SUMS
+          prior=$(mktemp -d)
+          base=5f2362f8aa52cfdbf6c494954651f25dd6b25c93
+          if [ "$(git rev-parse --show-object-format)" = sha256 ]; then
+            base=4beb0bb1f1885d6133bc1cc473f7d551ef039f12346e060f793551b367b2a79c
+          fi
+          git archive "$base" | tar -x -C "$prior"
+          cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
+          python3 tests/package.py --build --previous "$prior/target/debug/salem"
           sha256sum -c SHA256SUMS
-          python3 tests/package.py
+          cp salem-linux-x86_64.tar.gz pristine
+          printf x >> salem-linux-x86_64.tar.gz
+          if python3 tests/package.py; then exit 1; fi
+          mv pristine salem-linux-x86_64.tar.gz
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: salem-linux-x86_64
           path: |
             salem-linux-x86_64.tar.gz
             SHA256SUMS
+            package-report.json
           if-no-files-found: error
           retention-days: 14
 
-  macos:
-    runs-on: macos-latest
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            filename: salem-macos-arm64.tar.gz
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            filename: salem-macos-x86_64.tar.gz
+          - runner: windows-2025
+            platform: windows-x86_64
+            filename: salem-windows-x86_64.zip
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - run: cargo test --locked
       - run: cargo build --locked
-      - run: python3 tests/acceptance.py
-      - run: python3 tests/features.py
+      - run: python tests/acceptance.py
+      - if: runner.os == 'macOS'
+        run: python tests/features.py
+      - name: Build and exercise native installer
+        run: python tests/desktop.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: salem-${{ matrix.platform }}
+          path: |
+            ${{ matrix.filename }}
+            SHA256SUMS
+            package-report.json
+          if-no-files-found: error
+
+  publish:
+    needs: [check, desktop]
+    if: >-
+      github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && startsWith(github.event.head_commit.message, 'T27 T28: publish v0.1.0-alpha.3')) ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: salem-*
+          path: artifacts
+      - name: Verify all four archives and collect release files
+        run: |
+          set -euo pipefail
+          mkdir release
+          for platform in linux-x86_64 macos-arm64 macos-x86_64 windows-x86_64; do
+            dir="artifacts/salem-$platform"
+            suffix=tar.gz
+            if [[ "$platform" == windows-* ]]; then suffix=zip; fi
+            file="salem-$platform.$suffix"
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            test "$(jq -r .sha256 "$dir/package-report.json")" = "$(sha256sum "$dir/$file" | cut -d' ' -f1)"
+            cp "$dir/$file" release/
+            cp "$dir/package-report.json" "release/$platform.json"
+          done
+          cp scripts/install.sh scripts/install.ps1 release/
+          (cd release && sha256sum * > SHA256SUMS)
+      - uses: actions/attest@v4
+        with:
+          subject-path: 'release/*'
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-alpha.3 release/* --target "$GITHUB_SHA" --prerelease \
+            --title "Salem 0.1.0-alpha.3" \
+            --notes "Linux x86-64, macOS Apple Silicon and Intel, Windows x64. See README.md for installation and CHANGELOG.md for upgrade notes. Back up .salem before upgrading."

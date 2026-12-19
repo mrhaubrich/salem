@@ -1,6 +1,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -92,8 +93,145 @@ pub fn detect(base: &Path) -> Value {
     json!({"sources":sources,"directory_hints":candidates})
 }
 
+// Advisory only. No task IDs, dependencies or verification states are merged.
+pub(crate) fn reconciliation(tasks: &[Value]) -> (Vec<Vec<Value>>, Vec<Value>) {
+    let mut groups = std::collections::BTreeMap::<String, Vec<Value>>::new();
+    let mut claims = Vec::new();
+    for task in tasks {
+        let origin = &task["origin"];
+        let reference = json!({"id":task["id"],"source":origin["source"],"key":origin["key"]});
+        if origin["reported_complete"] == true {
+            claims.push(reference.clone());
+        }
+        let text = task["objective"].as_str().unwrap_or_default();
+        let normalized = text
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !normalized.is_empty() {
+            groups.entry(normalized).or_default().push(reference);
+        }
+    }
+    (
+        groups
+            .into_values()
+            .filter(|group| group.len() > 1)
+            .collect(),
+        claims,
+    )
+}
+
+// Field names are literal JSON keys. No expressions, nested selectors or commands.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldMap {
+    version: u8,
+    rows: Option<String>,
+    id: String,
+    objective: String,
+    requires: Option<String>,
+    acceptance: Option<String>,
+    completed: Option<String>,
+}
+
+fn mapped_preview(base: &Path, source: &str, args: &Value, spec: &Value) -> Result<Value> {
+    ensure!(
+        source.ends_with(".json")
+            && source
+                .split('/')
+                .all(|part| !matches!(part, "" | "." | ".."))
+            && !sources(base).iter().any(|s| s == source),
+        "custom mappings require a separate JSON source"
+    );
+    let path = crate::model::check::scoped(base, source)?;
+    ensure!(path.metadata()?.len() <= 2_000_000, "source exceeds 2 MB");
+    ensure!(
+        spec.as_object()
+            .is_some_and(|fields| fields.values().all(|x| !x.is_null())),
+        "expected a field map object with no null entries"
+    );
+    let map: FieldMap = serde_json::from_value(spec.clone())?;
+    ensure!(map.version == 1, "unsupported field map version");
+    let mut used = BTreeSet::new();
+    for key in [
+        Some(&map.id),
+        Some(&map.objective),
+        map.requires.as_ref(),
+        map.acceptance.as_ref(),
+        map.completed.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        ensure!(
+            !key.trim().is_empty() && used.insert(key.as_str()),
+            "expected distinct nonempty field names"
+        );
+    }
+    let bytes = fs::read(path)?;
+    let doc = crate::strict::parse(&bytes)?;
+    let rows = match &map.rows {
+        Some(key) => {
+            ensure!(!key.trim().is_empty(), "missing array key");
+            doc.get(key).context("missing mapped array")?
+        }
+        None => &doc,
+    }
+    .as_array()
+    .context("expected mapped task array")?;
+    let source_hash = blake3::hash(&bytes).to_hex().to_string();
+    let plan = args
+        .get("plan_id")
+        .and_then(Value::as_str)
+        .unwrap_or("default");
+    let adapter = "mapped-json-v1";
+    let binding = json!([adapter, plan, source, source_hash, spec]);
+    let digest = blake3::hash(&serde_json::to_vec(&binding)?)
+        .to_hex()
+        .to_string();
+    let mut tasks = Vec::new();
+    let mut unmapped = BTreeSet::new();
+    for item in rows {
+        let row = item.as_object().context("expected mapped task object")?;
+        unmapped.extend(row.keys().filter(|k| !used.contains(k.as_str())));
+        let id = item[&map.id].as_str().context("expected string ID")?;
+        let objective = item[&map.objective]
+            .as_str()
+            .context("expected objective text")?;
+        let requires: Vec<String> = match &map.requires {
+            Some(k) => serde_json::from_value(item[k].clone())?,
+            None => vec![],
+        };
+        let acceptance = match &map.acceptance {
+            Some(k) => item[k].as_str().context("expected acceptance text")?,
+            None => "Independent review required",
+        };
+        let done = match &map.completed {
+            Some(k) => item[k].as_bool().context("expected completion flag")?,
+            None => false,
+        };
+        tasks.push(json!({"id":id, "phase":"Imported", "objective":objective,
+            "acceptance":acceptance,"requires":requires, "importance":3, "difficulty":3,
+            "steps":["Reconcile implementation","Verify acceptance"],
+            "origin":{"source":source,"key":id,"digest":digest,"source_hash":source_hash,
+                      "adapter":adapter,"reported_complete":done}}));
+    }
+    // Use the actual planner to reject invalid IDs, edges and cycles before review.
+    let (duplicates, claims) = reconciliation(&tasks);
+    let result = json!({"adapter":adapter,"preview":true,"field_map":spec,
+        "digest":digest,"source_hash":source_hash,"unmapped_fields":unmapped,
+        "count":tasks.len(),"tasks":tasks,"duplicate_candidates":duplicates,"reported_claims":claims});
+    crate::model::State::default().apply("plan", &json!({"revision":0,"tasks":result["tasks"]}))?;
+    Ok(result)
+}
+
 pub fn preview(base: &Path, args: &Value) -> Result<Value> {
     let source = args["source"].as_str().context("source required")?;
+    if let Some(spec) = args.get("field_map") {
+        return mapped_preview(base, source, args, spec);
+    }
     ensure!(
         sources(base).iter().any(|s| s == source),
         "unsupported source"
@@ -157,7 +295,23 @@ pub fn preview(base: &Path, args: &Value) -> Result<Value> {
     if tasks.is_empty() {
         bail!("no supported tasks found");
     }
-    Ok(json!({"preview":true,"digest":digest,"tasks":tasks}))
+    let mut ids = std::collections::BTreeSet::new();
+    for task in &tasks {
+        ensure!(
+            ids.insert(task["id"].as_str().context("missing source ID")?),
+            "duplicate source task"
+        );
+    }
+    let adapter = match source {
+        "backlog.json" => "salem-backlog-v1",
+        ".beads/issues.jsonl" => "beads-jsonl-v1",
+        ".taskmaster/tasks/tasks.json" => "taskmaster-json-v1",
+        _ => "markdown-checklist-v1",
+    };
+    let (duplicates, claims) = reconciliation(&tasks);
+    Ok(
+        json!({"duplicate_candidates":duplicates,"reported_claims":claims,"preview":true,"adapter":adapter,"count":tasks.len(),"digest":digest,"tasks":tasks}),
+    )
 }
 fn external(source: &str, input: &str, digest: &str) -> Result<Vec<Value>> {
     let beads = source.ends_with("jsonl");

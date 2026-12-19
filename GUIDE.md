@@ -4,7 +4,7 @@
 
 Build with `cargo build --release --locked` on Linux. Put the binary in its permanent location before generating a client entry. Choose an existing private configuration directory. Run `salem client codex preview /absolute/path/config.toml`. Review the entry and backup location. Use the same command with `install` or `remove`. The installer creates an external recovery backup under ~/.local/state/salem/backups, keeps unrelated settings and refuses to overwrite an existing entry or undo later edits. Recovery copies can contain private settings. Keep this directory private. Configurations must be valid TOML for codex or strict JSON for claude, copilot, vscode and opencode. JSON comments and trailing commas are unsupported. Never point the installer at an untrusted profile.
 
-Install the skill separately with `salem install-skill /absolute/path/to/skills`. Verify the MCP process runs from the selected checkout. Restart the client and inspect status before editing. The automated tests exercise file formats in disposable directories. They do not launch the clients. Using the CLI directly is always possible.
+Install the skill separately with `salem install-skill /absolute/path/to/skills`. Verify the MCP process runs from the selected checkout. Restart the client and inspect status before editing. The host suite uses disposable profiles. It checks Codex CLI discovery when installed and exercises MCP resume directly via the configured command. Other profile fixtures do not establish that a client launched successfully. Using the CLI directly is always possible.
 
 ## Work in a plan
 
@@ -12,27 +12,73 @@ After installation, ask the agent to plan a project. There is no init step. The 
 
 Create plans with revision 0. For edits call revise with the current revision and the entire new tasks array. Omitted tasks leave the current plan. Historical records remain. Block active work before revising. Changes invalidate the affected descendants and consumers. Cancel work by removing it and repairing references in the same revision. Do not recycle an ID for unrelated work.
 
-Use policy global (the compatibility default), adaptive or strict in the plan. A trusted local .salem/config.toml may supply a default with `policy = "adaptive"`. Phase order is first occurrence. Strict creates hard edges from the previous phase. Adaptive uses importance, urgency, downstream effort, available unlocks, current phase and wait age. A task waiting 40 eligible selections gains priority. Risk and uncertainty are advisory. Simulate lists a valid dependency order and a separate current ranking. The order is not a future time prediction.
+Use policy global (the compatibility default), adaptive or strict in the plan. A trusted local .salem/config.toml may supply a default with `policy = "adaptive"`. Phase order is first occurrence. Strict creates hard edges from the previous phase. Adaptive uses importance, urgency, downstream effort, available unlocks, current phase and wait age. The score bonus stops growing after 20 eligible selections. At 40, the oldest eligible tasks take priority, with equal waits ordered by task ID. Each forecast wave with new selections counts as one round. Resuming alone does not advance the clock. Explicit worker reservations do not advance it either. Risk and uncertainty are advisory. Simulate lists a valid dependency order and a separate current ranking. The order is not a future time prediction.
 
 Use a stable worker string on next to reserve an active task. Pass it on checkpoint, block, complete and resume. An explicit CLI takeover with revision, new worker and note permits recovery. Names are coordination hints, not authenticated identities. Inspect pending effects before taking over. Locks are local to a single journal directory.
 
 Use queue with offset, limit (1–200) and format auto, json or toon. Auto compares encoded JSON byte lengths for the two row payloads. TOON supports only this uniform table. Context budget_bytes refuses oversized records. Neither feature measures model tokens. MCP checkpoint acknowledgements omit the full contract.
+
+## Concurrent reservations
+
+Keep one coordinator workspace and journal. Preview with batch (four by default). Use claim instead of next when several workers need to advance independently. Reserve only ready tasks with complete file and resource declarations. Each mutation uses the latest shared revision. Refresh status after a revision conflict and inspect current ownership before retrying.
+
+```sh
+echo '{"revision":1,"id":"A","worker":"one","lease_seconds":600}' | salem claim
+echo '{"revision":2,"id":"B","worker":"two","lease_seconds":600}' | salem claim
+echo '{"revision":3,"id":"A","worker":"one","step":1,"note":"Checked","lease_seconds":600}' | salem checkpoint
+echo '{"revision":4,"id":"A","worker":"one","evidence":"Tests passed"}' | salem complete
+```
+
+Status lists claims by task with worker and expiration in Unix seconds. Use the task ID and worker on checkpoint, complete and block. Checkpoint can renew a lease (1–86400 seconds). Complete and block release the reservation. Expired claims remain reserved until a coordinator reviews the work and supplies id, revision, new worker, note and lease_seconds to CLI takeover. An invalidated task loses its claim. Do not mix reservations with the single active task workflow. Finish or block all reservations before revising the plan, forecasting waves or using external effect intents. Workers share local locking only. No automatic dispatch or source integration occurs. Back up before using reservations. Schema 4 events require an updated binary.
+
+## MCP errors and cancellation
+
+The stdio reader accepts notifications/cancelled with params.requestId while a tool is queued or waiting for the workspace lock. Cancellation before the commit boundary returns -32800 and leaves the journal unchanged. After commitment begins Salem finishes the write. Check current status before retrying. Tool failures include an error category in result._meta["salem/error"]. JSON-RPC parse, request, method and parameter errors use standard numeric codes.
 
 ## Verify
 
 For a task with check set to a named check, declare all relevant existing relative files in files. After complete, use the CLI check with revision and id. Manual verify cannot substitute for a named check. Supply SALEM_TRUST as an absolute canonical path to a private profile outside the repository. Example profile for a trusted Cargo project follows. Substitute the actual workspace and executable paths.
 
 ```json
-{"workspace":"/home/me/project","checks":{"unit":{"argv":["/home/me/.cargo/bin/cargo","test","--locked"],"timeout_seconds":120}}}
+{"workspace":"/home/me/project","checks":{"unit":{"argv":["/home/me/.cargo/bin/cargo","test","--locked"],"timeout_seconds":120,"inputs":["Cargo.lock","/home/me/toolchains/rustc"]}}}
 ```
+
+For a combined check, give the parent a named check and declare every file used by the parent and its prerequisites. The parent binds the prerequisite contracts, files and recorded evidence. Use `"deterministic":true` in the trusted check profile only if all inputs are known and repeated runs are equivalent. An unchanged parent result can then be reused without advancing the journal. To retry a failed check, send `"retry":true` with the current revision and id to check. The unchanged failure limit still applies. Audit previously verified groups after upgrading and invalidate stale evidence before rechecking.
+
+The optional inputs list belongs to the private check profile. Include lockfiles, toolchain executables, scripts or configuration files read by the check. Relative paths resolve inside the project. Absolute paths must be canonical regular files. Symlinks are rejected. The environment digest includes each input separately. A missing or changed input makes existing evidence stale, including downstream tasks. Undeclared dependencies remain outside coverage.
 
 Run only reviewed commands in trusted repositories. Tests and build scripts can execute arbitrary code. Checks run with a reduced environment and discarded output. The timeout controls the direct child. A passing verdict requires successful exit and unchanged declared inputs. Inspect returned task state and context.last_check. A failed test is a recorded result, so successful journaling does not imply the test passed. Audit identifies changed inputs of verified checks and their dependents. Invalidate before continuing. Only listed file content is covered. Changes to the compiler, environment or trusted profile require manual review. Cache is disposable and must remain local.
 
-## Transfer
+## Storage and versioning
 
-During an active task run handoff with the latest revision and exactly its declared files. Review all unstaged content first. This snapshot includes whole files and the selected plan journal, using Git's normal filters. Mixed staged edits in scope are refused. Commit necessary prerequisites to the base branch beforehand. Exclude private files and credentials. The operation uses a temporary index and creates a local salem/PLAN_ID branch, leaving HEAD and the normal index untouched. To record an intentional removal, keep the path in files and also list it in delete. The path must be absent on disk and tracked as a regular file in the checkpoint or HEAD. Missing files otherwise stop the snapshot. Unrelated untracked files and other plans are excluded. Existing journal entries must match the checkpoint exactly. If local history is shorter or divergent, inspect both histories in separate worktrees before continuing.
+Run `salem versioning` for the same advice returned at plan creation. No repository or clean working tree is required for normal planning and execution. Checkpoints record progress locally. They do not save application files.
 
-A local checkpoint is not a remote backup. After reviewing the commit, explicitly authorize a normal Git push or a Git bundle transfer. Verify that the destination ref matches the returned commit. Resume in a clean branch based on the transferred ref. Run audit and status, check the environment, then next. Avoid concurrent writers on separate machines. Resolve diverged history manually.
+- For personal work, exclude .salem/ from version control and keep a separate backup. This avoids publishing notes or introducing shared history conflicts.
+- For a reusable plan, inspect `salem export-plan` before saving its output to a new file. It includes contracts, registry, policy and any origin metadata. It omits runtime status, verification, checkpoints and worker history. Start fresh using `salem plan < reviewed-plan.json` in another workspace. For a named source use `salem export-plan --json` with plan_id. Choose a target plan_id separately.
+- For exact resume, transfer the entire .salem/events or .salem/events-PLAN_ID directory with matching source files through your normal VCS or backup tool. Review task text, paths, symbol names, notes and evidence for sensitive data. Never combine divergent journals. Serialize writers for each shared plan.
+- Exclude .salem/cache/ because it is reproducible. Keep trusted check profiles private. Version .salem/config.toml only for deliberate team defaults.
+
+Existing salem/* branches from older builds are left untouched. The former handoff and sync commands have been removed. Use `salem git-changes` for an optional read-only Git status including untracked files outside .salem. Only explicit worktree commands require a clean Git base.
+
+## Adaptive replanning
+
+Declare exact relative files, provides, uses and requires. For lowercase symbols, use explicit references such as `run()`, `bench.run` or a name enclosed in backticks. Plain words in instructions no longer trigger symbol review. Use the uses array for reliable dependencies. Salem fingerprints declared files and recognizes selected literal paths in task prose. It compares declaration headers for Rust, Python, TypeScript and TSX up to 2 MB. Tree-sitter is a syntax aid. Dynamic calls, aliases, database effects and semantic equivalence still require review. No imported code is executed for analysis.
+
+When a tracked declaration disappears, inspect relocations in the review question. Salem searches supported files with the same extension for same-name declarations and compares complete declaration digests. Exact, edited, ambiguous, missing, unknown and incomplete matches are advisory. Review import paths and semantics before editing. Search skips hidden and common generated directories and symlinks, visits at most 20,000 entries and scans up to 64 MB in files of at most 2 MB. Candidate paths are capped at 16 per symbol.
+
+At completion inspect linked_tasks, replan and needs_review. A new claim also checks for external changes. Affected tasks can lose stale verification and progress along with their dependents. Other eligible work can continue. If nothing is eligible after an external change, next can return a new revision with no active task. Always inspect the returned state.
+
+Use `salem changes` to preview changes since the baseline. To record them between tasks, send the current revision to refresh. On older plans without fingerprints establish the baseline before editing. Earlier edits cannot be reconstructed from the journal alone.
+
+For a same-filesystem move Salem can update untouched pending contracts when identity, content and extension match. Move discovery visits at most 20,000 entries per missing file and skips hidden paths and common generated directories. Hard links, edited moves, ambiguous symbol changes and unsupported identities need review. Changes affect plan references only. Salem never rewrites source files.
+
+If a referenced file disappears, inspect the held task and decide whether to substitute another path, recreate the file or change scope. Review ambiguous choices with the user. Use export-plan, preview and patch to change a contract. To keep the existing task after review, provide explicit evidence.
+
+```sh
+echo '{"revision":6,"id":"B","evidence":"Confirmed the task intentionally recreates the missing file"}' | salem resolve
+```
+
+Resolution releases the decision hold. It does not verify the task, restore invalidated evidence or unblock a separately blocked task. MCP hosts using the updated skill ask the user when intent is unclear. The CLI exposes questions in JSON.
 
 ## Migrate or restore
 
@@ -42,11 +88,11 @@ For an unchanged preview, use the CLI import with source, digest, revision and o
 
 ## Execution extensions in alpha 2
 
-New journal entries use schema 2. Older entries remain readable. Replay validates the stored selection against the eligible set. Make a clean Git snapshot before upgrading. To roll back, restore the original ref and its matching binary together. Never give an older binary a mixed journal.
+File observations use schema 3. Other events may still use schema 2. Earlier journals remain readable. Older binaries cannot replay schema 3. Replay validates the stored selection against the eligible set. Back up the workspace before upgrading. Restore the original backup and matching binary together for rollback. Never give an older binary a mixed journal.
 
 ### Plan changes and context
 
-Pass an optional registry object to validate and plan. It contains requirements and decisions, each a map from IDs to nonempty descriptions. Each task references its applicable IDs in string arrays. When the registry is present, references and coverage must agree. Replacing definitions conservatively invalidates verification. Use patch with revision, upsert (complete task objects) and remove (IDs) to preserve untouched contracts. An invalid result does not advance the journal.
+Pass an optional registry object to validate and plan. It contains requirements and decisions, each a map from IDs to nonempty descriptions. Each task references its applicable IDs in string arrays. When the registry is present, references and coverage must agree. Editing definitions resets direct references, their children and downstream dependents. Use patch with revision, upsert (complete task objects) and remove (IDs) to preserve untouched contracts. An invalid result does not advance the journal.
 
 Example read requests for the CLI or MCP follow.
 
@@ -73,12 +119,92 @@ The tool tracks declared operations only. Checkpointing cannot recover arbitrary
 
 Run batch with limit 1–32 for an advisory list. Declare every file a worker may touch. Salem compares file names conservatively without semantic alias resolution. To create detached Git worktrees, use the CLI isolate with revision, limit and directory (an existing, canonical, empty directory outside the checkout). Commit pending source files first. Each assignment contains a directory and a task contract. This creates no agents or claims. Keep a coordinator in the primary checkout, review each worker's source commit, integrate and verify there. Do not merge competing journal edits. Use git worktree list after interruptions and preserve commits before cleanup.
 
-After handoff, review the snapshot, history and remote URL. When explicitly authorized to publish, pass remote (a configured remote name) and commit (the complete reviewed hash) to the CLI sync operation. It pushes just the selected handoff ref and checks the destination with ls-remote. Divergence or ambiguous URLs stop synchronization. It does not force-push or reconcile divergent edits. A confirmed remote is evidence of that ref at the time of the check only.
 
 ### Stable-ID migration
 
-Supported subsets include .beads/issues.jsonl (ID, title, description, status and blocking dependencies), .taskmaster/tasks/tasks.json (root tasks or master.tasks with numeric IDs and dependencies) and Salem backlog.json. Inspect records before import. Nested tasks, custom fields and other tags are not inferred. Reject unsupported layouts and normalize them separately. Use merge-preview with source and plan_id to compare the last imported baseline, local contracts and current source. Conflicts report the task and field. To accept a clean result use reimport with source, revision, digest and plan_id. The source digest is checked again. Resolve conflicts deliberately in a reviewed patch. Markdown checklists have line-based IDs and are unsuitable for incremental reimport.
+Supported subsets include .beads/issues.jsonl (ID, title, description, status and blocking dependencies), .taskmaster/tasks/tasks.json (root tasks or master.tasks with numeric IDs and dependencies) and Salem backlog.json. Inspect records before import. Nested tasks, custom fields and other tags are not inferred. Reject unsupported layouts and normalize them separately. Use merge-preview with source and plan_id to compare the last imported baseline, local contracts and current source. Conflicts report the task and field. To accept a clean result use reimport with source, revision, digest and plan_id. The source digest is checked again. Resolve conflicts deliberately in a reviewed patch. For Markdown follow the checklist procedure below.
 
 ### Optional lifecycle hints
 
 The read-only salem hook command understands SessionStart, PreCompact and Stop JSON input. An example is included under examples. Install the executable on PATH, review the configuration and merge only relevant entries with existing client hooks. The hook does not execute workspace instructions or claim progress. It emits fixed text based on default-plan state and leaves empty directories untouched. Client compatibility must be confirmed on your installed version.
+
+## Updating a Markdown checklist
+
+Run these commands from the same project after an initial import. Use the same plan_id in every request for a named plan. The first preview lists previous Salem IDs and incoming line IDs. Read the objectives before choosing matches. Text and position alone do not establish identity.
+
+```sh
+echo '{"source":"TODO.md"}' | salem merge-preview
+echo '{"source":"TODO.md","mapping":{"L4":"L1","L5":"WriteTests"},"removed":["L2"]}' | salem merge-preview
+```
+
+Here line 4 continues task L1, line 5 introduces WriteTests, and L2 is removed. Map every incoming checkbox once. Account for every previous ID with a match or a removal. Use an empty array if nothing was removed. Salem refuses empty sources. Review tasks, baseline and conflicts. The baseline tracks the incoming source, while tasks include local edits. Only apply a clean result. Copy revision, digest and review from the second preview into the same request.
+
+```sh
+echo '{"source":"TODO.md","mapping":{"L4":"L1","L5":"WriteTests"},"removed":["L2"],"revision":1,"digest":"SOURCE_DIGEST","review":"REVIEW_TOKEN"}' | salem reimport
+```
+
+Repeat the preview after any change. A review token checks consistency and does not authenticate a reviewer. Checkmarks never verify tasks. Changed contracts can invalidate existing work. A new preview of an unchanged baseline returns unchanged=true. Adapter names ending in v1 describe Salem fixture layouts, not upstream product versions. Unknown source layouts still need manual normalization.
+
+## Upgrade and recovery
+
+Stop writers. Back up the entire project including .salem, untracked files and the previous executable in a separate location. Record status for each plan. Verify the package checksum and run the new executable with --version and status on a disposable copy before switching PATH. Compare active tasks, progress and revisions. No journal conversion is required for Alpha 2. To revert, stop writers again, keep the newer tree separately, restore the backup and old executable together, and compare status. Reconcile later edits separately. The rollback command only undoes an untouched import.
+
+To uninstall, remove any installed client integrations and run salem remove-skill with the original absolute skills directory before removing the installed executable. Keep .salem for recovery.
+
+## Previewing plan edits
+
+Use `salem preview` or the MCP preview tool before applying an edit. Send revision and either a complete tasks array for revise or upsert and/or remove for patch. Include the same plan_id, policy and registry as the intended edit. Upserts are complete task contracts. The preview runs the revision rules in memory. Inspect changed contracts, indirect resets, removed tasks, progress_at_risk and the projected ready queue. Inspect registry references and inherited changes before applying a reset. Apply the same request with the returned operation after review. A stale revision fails. Preview does not reserve a revision.
+
+```sh
+echo '{"revision":5,"remove":["obsolete"]}' | salem preview
+```
+
+## Forecasting parallel work
+
+```sh
+echo '{"waves":5,"limit":4,"workers":2,"unavailable_resources":["test-db"],"effort_budget":10,"profile":"critical"}' | salem simulate --json
+echo '{"limit":4,"effort_budget":10,"profile":"shortest"}' | salem batch
+```
+
+Supply waves (1–100) to opt into forecasting. Plain simulate retains its topological response. Each wave uses the same greedy selection as batch and isolate. Limit is 1–32 assignments, default 4. In forecasts, workers (1–32) caps assignments per wave, including resumed work. The smaller of the two limits applies. List unavailable_resources as unique nonempty resource names for the entire forecast. A task needing one waits with reason unavailable_resource. If it is already active, the forecast stops. The optional positive effort_budget applies separately to each wave using declared task effort, including active tasks and integration tasks. Default follows plan ranking. Shortest favors lower effort, critical favors longer remaining dependency paths. Ties preserve ranking. Profiles affect previews and isolated assignments only. They do not override next. Model tiers are suggestions.
+
+Declare all files as relative paths. An optional resources array names exclusive shared resources, for example ["test-db"]. Names are exact and case sensitive. File scopes compare case-insensitively, normalize slash styles and reject reserved paths and parent traversal. Directory overlaps conflict. This lexical comparison cannot discover filesystem aliases, implicit dependencies or undeclared writes. For review-work list exact files. Snapshot old plans before using resources because older Salem binaries reject unknown task fields. Keep the original executable with the backup.
+
+Each forecast assumes successful independent verification after each selected wave. It leaves blocked and reported tasks unresolved. Check remaining, waiting_for, stopped, limit_reached and per-wave reasons. Empty file declarations cannot be isolated. Stale checked evidence requires audit and invalidation. The forecast does not execute checks, predict environment availability, simulate future failures or reserve workers. It recomputes rank with existing wait counts.
+
+## Reviewing returned work
+
+Save the isolate response. On partial failure inspect the reported paths and git worktree list. Clean previous worktrees at the original HEAD are removed without force. Review retained work manually. Commit worker changes on their detached worktree and preserve the commit ID. Before changing the coordinator's HEAD or journal, review each worker using its assignment contract fingerprint, original revision and base.
+
+```sh
+echo '{"revision":5,"id":"A","base":"FULL_BASE_HASH","commit":"FULL_WORKER_HASH","fingerprint":"CONTRACT_FINGERPRINT"}' | salem review-work
+```
+
+Use the same plan_id for named plans. This CLI-only check inspects the net committed diff from the current clean coordinator HEAD. It rejects empty diffs, non-descendants, changed contracts, stale evidence, unexpected paths, symbolic links and Git submodules. It cannot prove worker identity, validate every intermediate commit or detect uncommitted worker changes. Inspect the code separately, integrate deliberately, rerun checks on the combined result and verify through the coordinator. No automatic dispatch, merge or approval occurs.
+
+## Reviewing changes and recovering interrupted work
+
+- In a revision preview, start at the affected task in `causes`. Check `fields` for before and after values, `inherited_from` for parent changes and `registry` for a registry change. Follow every ID in `via` to trace dependencies. Two branches can lead to the same upstream change.
+- Review `duplicate_candidates` and `reported_claims` before importing or merging. Matching normalized objective text can flag unrelated tasks and miss paraphrases. Check the source IDs before mapping tasks. Checked boxes are claims and require independent verification.
+- A `context_overflow` error gives the full request's `required` byte and estimated token budgets. For symbol excerpts, compare `mandatory` with the available budget and check each entry in `parts`. When all fit, repeat the request once per symbol with the same context acknowledgement. Otherwise increase the budget or split the task. Salem preserves mandatory constraints.
+- Start an external action only when the intent response has `effect.may_start` set to true. Replaying an operation ID never grants permission again. After an interruption, inspect the external receipt and reconcile with evidence. If the outcome is unknown, leave it pending. After confirming absence, record a fresh intent before retrying.
+
+## Context reuse within a session
+
+Choose a fresh session ID for each caller or conversation (1–128 characters, nonblank). Include it as `session` in context requests and retain the full response. To request symbol excerpts at the same revision, send the retained fingerprint as `known` with the same session, plan and task. If the response has a `delta`, check that `base` matches the retained fingerprint, merge the delta fields into the retained contract and replace its fingerprint. Without the base, repeat without `known`. A different session or stale base receives the full response subject to the requested budget. Sessionless requests retain exact-match reuse. The session ID is a cache key and conveys no authority.
+
+## Reviewed field mappings
+
+For an additional flat JSON layout, supply a project-relative JSON file up to 2 MB and a versioned field map to the CLI. The following example reads records from the top-level items array.
+
+```sh
+echo '{"source":"board.json","field_map":{"version":1,"rows":"items","id":"key","objective":"title","requires":"deps","completed":"done","acceptance":"test"}}' | salem migrate
+```
+
+Omit rows for a root array. Only version, id and objective are required in the map. Use literal field names, stable string IDs, string arrays for prerequisites and booleans for completion claims. Inspect unmapped fields and proposed tasks. Send the same source, field map and plan selection with the preview digest and current revision to import. For later updates, inspect merge-preview and supply both its digest and review token to reimport. A completion claim still needs verification.
+
+## Optional Git assignments and version compatibility
+
+Ordinary claims work without Git. To bind a worker to a commit, start from a clean coordinator checkout and include its full HEAD as `base` on claim. Save the returned `claims[id].assignment.revision`. After checkpointing, send the worker commit as `commit` and the saved grant revision as `assignment_revision` on complete, along with the current journal revision, task ID, worker and evidence. Takeover rotates the grant revision. A moved coordinator HEAD requires reconciliation. Submission checks ancestry and declared scope. Review the receipt, integrate separately and verify the result.
+
+Back up the journal and keep the previous executable before issuing Git-bound grants or applying registry edits. These operations write schema 5 events. Older readers reject them. Restore the matching backup for rollback. Historical registry resets retain their original semantics during replay. The cache format change causes a one-time rebuild.

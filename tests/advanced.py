@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory() as d:
     run('context',True,id='A',symbols=['hello'],budget_tokens=5)
     (root/'api.rs').write_text('fn hello() {}')
     assert run('context',id='A',symbols=['hello'],known=result['fingerprint'])['fingerprint']!=result['fingerprint']
+    (root/"api.rs").write_text(files["api.rs"])  # restore temporary context fixture before claiming work
     run('patch',revision=1,upsert=[task('D',requires=['A'])],remove=['B'])
     assert set(run('status')['states'])==set('ACD')
     run('patch',True,revision=2,remove=['A'])
@@ -43,30 +44,9 @@ with tempfile.TemporaryDirectory() as d:
     root.mkdir()
     def git(*a):
         return subprocess.check_output(['git',*a],cwd=root,text=True).strip()
-    git('init','-q','-b','main')
-    git('config','user.name','Test')
-    git('config','user.email','test@example.invalid')
-    git('commit','--allow-empty','-qm','first')
-    remote=Path(d)/'remote.git'
-    git('init','-q','--bare',str(remote))
-    git('remote','add','origin',str(remote))
-    run('plan',revision=0,tasks=[task('A',files=['a.txt'])])
-    run('next',revision=1)
-    (root/'a.txt').write_text('v1')
-    a=run('handoff',revision=2,files=['a.txt'])
-    run('sync',True,remote='origin',commit='wrong')
-    assert not git('ls-remote','origin')
-    for _ in range(2):
-        assert run('sync',remote='origin',commit=a['commit'])['remote_confirmed']
-    assert git('ls-remote','origin').split()[0]==a['commit']
-    (root/'a.txt').write_text('v2')
-    b=run('handoff',revision=2,files=['a.txt'])
-    git('push','-q','origin','HEAD:refs/heads/other')
-    assert run('sync',remote='origin',commit=b['commit'])['remote_confirmed']
-    assert git('show',b['commit']+':a.txt')=='v2'
     duplicate=subprocess.run([binary,'status','--json'],input='{"plan_id":"a","plan_id":"b"}',cwd=root,text=True,capture_output=True)
     assert duplicate.returncode!=0
-print('remote confirmation and duplicate rejection passed')
+print('duplicate rejection passed')
 with tempfile.TemporaryDirectory() as d:
     root=Path(d)
     src=root/'.beads/issues.jsonl'
@@ -192,27 +172,15 @@ with tempfile.TemporaryDirectory() as d:
     old.unlink()
     (root/'new.txt').write_text('new')
     (root/'other').write_text('staged')
-    git('add','other')
-    index=git('write-tree')
-    args=dict(revision=2,files=files)
-    run('handoff',True,**args)
-    for invalid in [['other'],['new.txt'],['old.txt','old.txt']]:
-        run('handoff',True,delete=invalid,**args)
-    args['delete']=['old.txt']
-    a=run('handoff',**args)
-    assert not git('ls-tree',a['commit'],'old.txt')
-    assert git('show',a['commit']+':new.txt')=='new'
-    assert git('write-tree')==index and git('show','HEAD:old.txt')=='tracked'
-    assert run('handoff',**args)['commit']==a['commit']
-    run('checkpoint',revision=2,step=1,note='saved')
-    b=run('handoff',**(args|dict(revision=3)))
-    last=root/'.salem/events/00000003.json'
-    last.unlink()
-    run('handoff',True,**args)
-    run('checkpoint',revision=2,step=1,note='diverged')
-    run('handoff',True,**(args|dict(revision=3)))
-    assert git('rev-parse',a['reference'])==b['commit']
-print('prefix replay, scoped deletion, stale and divergent handoff checks passed')
+    before = (root/'.git/index').read_bytes()
+    run('handoff',True,revision=2,files=files)
+    run('sync',True,remote='origin',commit='wrong')
+    assert (root/'.git/index').read_bytes()==before
+    assert not git('branch','--list','salem/*')
+    changes = run('git-changes')['files']
+    assert {row['path'] for row in changes}=={'old.txt','new.txt','other'}
+    assert before == (root/'.git/index').read_bytes()
+print('prefix replay and read-only Git changes passed')
 
 with tempfile.TemporaryDirectory() as d:
     root=Path(d)
@@ -226,16 +194,64 @@ with tempfile.TemporaryDirectory() as d:
     run('next',revision=1)
     for n in range(1,256):
         run('checkpoint',revision=n+1,step=n,note=f'done {n}')
-    trace=root/'trace'
-    from unittest.mock import patch
-    with patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
-        snap=run('handoff',revision=257,files=['out.txt'])
-    starts=[row['argv'] for row in map(json.loads,trace.read_text().splitlines())
-            if row['event']=='start' and row['argv'][1:3]==['add','--']]
-    assert [len(a)-3 for a in starts if a[3].startswith('.salem/events/')]==[256,1]
-    assert len(git('ls-tree','-r',snap['commit'],'.salem/events').splitlines())==257
-    clone=root/'clone'
-    git('clone','-q','--branch','salem/default','.',str(clone))
-    root=clone
+    transfer=Path(d)/'transfer'
+    shutil.copytree(root/'.salem/events',transfer/'.salem/events')
+    root=transfer
     assert run('status')['active']['step']==255
-print('257 events staged in two batches and resumed from clone')
+print('257 events resumed from journal without Git')
+
+with tempfile.TemporaryDirectory() as d:
+    root = Path(d)
+    files = ['a.py', 'b.py']
+    for name in files:
+        (root/name).write_text('def one(): return 1\ndef two(): return 2\n')
+    run('plan', revision=0, tasks=[task('A', files=files)])
+    with subprocess.Popen([binary, 'mcp'], cwd=root, text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as server:
+        def lookup(seq, symbol):
+            params = dict(name='context', arguments=dict(id='A', symbols=[symbol]))
+            print(json.dumps(dict(jsonrpc='2.0', id=seq, method='tools/call', params=params)),
+                  file=server.stdin, flush=True)
+            reply = json.loads(server.stdout.readline())['result']
+            return json.loads(reply['content'][0]['text'])['excerpts']
+        assert [v['file'] for v in lookup(1, 'one')] == files
+        assert [v['line'] for v in lookup(2, 'two')] == [2, 2]
+        (root/'a.py').write_text('def one(): return 1\ndef six(): return 6\n')
+        assert [v['file'] for v in lookup(3, 'two')] == ['b.py']
+        assert lookup(4, 'six')[0]['code'] == 'def six(): return 6'
+        server.stdin.close()
+        assert server.wait(timeout=5) == 0
+
+with tempfile.TemporaryDirectory() as d:
+    root = Path(d)
+    run('plan', revision=0, tasks=[task('A')])
+    events = root/'.salem/events'
+    cache = root/'.salem/cache/default.sqlite3'
+    first, second = [events/f'{i:08}.json' for i in (1, 2)]
+    prefix = cache.read_bytes()
+    initial = run('status')
+    run('next', revision=1)
+    full = run('status')
+    tail = second.read_bytes()
+    second.unlink()
+    assert run('status') == initial  # snapshot ahead of journal
+    second.write_bytes(tail)
+    cache.write_bytes(prefix)
+    second.write_bytes(tail.replace(b'"next"', b'"oops"'))
+    run('status', True)
+    second.write_bytes(tail)
+    saved = root/'saved'
+    first.rename(saved)
+    run('status', True)
+    first.symlink_to(saved)
+    run('status', True)
+    first.unlink()
+    saved.rename(first)
+    assert run('status') == full
+    first.write_bytes(first.read_bytes() + b'\n')
+    assert run('status') == full  # valid reserialization invalidates prefix
+    run('checkpoint', revision=2, step=1, note='done')
+    warm = run('status')
+    cache.unlink()
+    assert run('status') == warm
+print('streamed journal recovery and integrity checks passed')

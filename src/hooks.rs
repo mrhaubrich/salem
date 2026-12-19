@@ -16,8 +16,10 @@ pub fn hook(args: &Value) -> Result<Value> {
         // Never promote project-provided prose to higher-priority agent instructions.
         let text = if pending {
             "Salem has an unresolved external operation. Inspect status and reconcile before retrying any effect."
+        } else if state.get("needs_review").is_some() {
+            "Salem detected contract changes. Inspect status and affected context. Ask about ambiguous replacements before resuming those tasks."
         } else {
-            "This checkout has a Salem plan. When asked to resume, inspect Salem status and audit before continuing."
+            "This workspace has a Salem plan. When asked to resume, inspect Salem status and audit before continuing."
         };
         return Ok(
             json!({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":text}}),

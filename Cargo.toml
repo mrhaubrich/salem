@@ -1,6 +1,6 @@
 [package]
 name = "salem"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2021"
 publish = false
 license = "Apache-2.0"
@@ -11,7 +11,7 @@ serde_json = "1"
 anyhow = "1"
 blake3 = "1"
 fs2 = "0.4"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
 toml = "0.8"
 tree-sitter = "0.25"
 tree-sitter-rust = "0.23"

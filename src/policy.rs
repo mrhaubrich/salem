@@ -47,16 +47,20 @@ impl State {
     }
 
     pub(super) fn ranked(&self) -> Result<Vec<Value>> {
+        Ok(self.rank_order(&self.order()?))
+    }
+
+    pub(super) fn rank_order(&self, order: &[String]) -> Vec<Value> {
         let mut paths: BTreeMap<String, u64> = BTreeMap::new();
-        for id in self.order()?.into_iter().rev() {
-            let t = &self.tasks[&id];
-            let cost = if self.status[&id] == "verified" || self.groups.contains(&id) {
+        for id in order.iter().rev() {
+            let t = &self.tasks[id];
+            let cost = if self.status[id] == "verified" || self.groups.contains(id) {
                 0
             } else {
                 u64::from(t.effort)
             };
-            let duration = paths.get(&id).copied().unwrap_or(0) + cost;
-            paths.insert(id, duration);
+            let duration = paths.get(id).copied().unwrap_or(0) + cost;
+            paths.insert(id.clone(), duration);
             for dep in &t.requires {
                 let entry = paths.entry(dep.clone()).or_default();
                 *entry = (*entry).max(duration);
@@ -68,7 +72,7 @@ impl State {
                 .any(|t| &t.phase == *p && self.status[&t.id] != "verified")
         });
         let mut ranking = Vec::new();
-        for (id, unlocks) in self.eligible()? {
+        for (id, unlocks) in self.eligible() {
             let t = &self.tasks[&id];
             let bonus = if self.policy == "adaptive" && phase == Some(&t.phase) {
                 10
@@ -91,15 +95,35 @@ impl State {
             } else {
                 0
             };
-            ranking.push((std::cmp::Reverse((starvation, score, unlocks)), id));
+            // Once promoted, only wait and stable ID decide the order.
+            let ordinary = (starvation == 0).then_some((score, unlocks));
+            ranking.push((
+                std::cmp::Reverse((starvation, ordinary)),
+                id,
+                score,
+                unlocks,
+            ));
         }
         ranking.sort();
-        Ok(ranking.into_iter().map(|(std::cmp::Reverse((_,score,unlocks)),id)|
+        ranking.into_iter().map(|(_,id,score,unlocks)|
             json!({"id":id,"score":score,"unlocks":unlocks,"path_effort":paths[&id],
-                "phase":self.tasks[&id].phase,"wait":self.age.get(&id).copied().unwrap_or_default()})).collect())
+                "phase":self.tasks[&id].phase,"wait":self.age.get(&id).copied().unwrap_or_default()})).collect()
     }
 
-    pub(super) fn revise(&mut self, v: &Value) -> Result<()> {
+    pub(super) fn changed_ancestor<'a>(&self, next: &'a State, task: &'a Task) -> Option<&'a str> {
+        let mut parent = task.parent.as_deref();
+        while let Some(id) = parent {
+            if self.tasks.get(id) != next.tasks.get(id)
+                || self.registry_changed_for(next, &next.tasks[id])
+            {
+                return Some(id);
+            }
+            parent = next.tasks[id].parent.as_deref();
+        }
+        None
+    }
+
+    pub(super) fn revise(&mut self, v: &Value) -> Result<BTreeSet<String>> {
         ensure!(
             self.active.is_none(),
             "checkpoint and block active work before revising"
@@ -114,19 +138,13 @@ impl State {
         }
         next.plan(&candidate)?;
         let mut changed = BTreeSet::new();
+        // Old journals could select any formerly verified task after a registry edit.
+        let legacy_reset = self.legacy_registry_reset && self.registry != next.registry;
         for id in next.order()? {
             let task = &next.tasks[&id];
-            let inherited = task.parent.as_ref().is_some_and(|parent| {
-                let mut p = Some(parent);
-                while let Some(key) = p {
-                    if self.tasks.get(key) != next.tasks.get(key) {
-                        return true;
-                    }
-                    p = next.tasks[key].parent.as_ref();
-                }
-                false
-            });
-            if self.registry != next.registry
+            let inherited = self.changed_ancestor(&next, task).is_some();
+            if legacy_reset
+                || self.registry_changed_for(&next, task)
                 || self.tasks.get(&id) != Some(task)
                 || inherited
                 || task.requires.iter().any(|k| changed.contains(k))
@@ -148,13 +166,17 @@ impl State {
                 }
             }
         }
+        next.tracking = std::mem::take(&mut self.tracking);
+        next.tracking.review.retain(|id, _| {
+            next.tasks.contains_key(id) && next.tasks.get(id) == self.tasks.get(id)
+        });
         next.effects = std::mem::take(&mut self.effects);
         next.import_base = std::mem::take(&mut self.import_base);
         next.requests = std::mem::take(&mut self.requests);
         next.revision = self.revision;
         next.digest = std::mem::take(&mut self.digest);
         *self = next;
-        Ok(())
+        Ok(changed)
     }
 
     pub(super) fn milestones(&self) -> Value {

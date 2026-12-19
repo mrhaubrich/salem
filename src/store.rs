@@ -26,8 +26,8 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     }
     paths.sort();
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/4");
-    let mut snapshot = if cache
+    fingerprint.update(b"salem/cache/6");
+    let snapshot = if cache
         .parent()
         .unwrap()
         .symlink_metadata()
@@ -37,41 +37,46 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     } else {
         None
     };
-    let mut records = Vec::new();
-    for (index, path) in paths.into_iter().enumerate() {
+    for (index, path) in paths.iter().enumerate() {
         ensure!(
-            path == dir.join(format!("{:08}.json", index + 1))
-                && path.symlink_metadata()?.is_file(),
+            *path == dir.join(format!("{:08}.json", index + 1)),
             "invalid journal path"
         );
-        let bytes = fs::read(&path)?;
-        fingerprint.update(blake3::hash(&bytes).as_bytes());
-        records.push((path, bytes));
-        // Only reuse a snapshot after hashing its entire journal prefix.
-        if snapshot.as_ref().is_some_and(|(key, hit)| {
-            hit.revision == index + 1 && fingerprint.finalize().to_hex().as_str() == key
-        }) {
-            state = snapshot.take().unwrap().1;
-            records.clear();
+    }
+
+    // A rejected snapshot costs a second read of the prefix, never a journal-sized buffer.
+    if let Some((key, hit)) = snapshot.filter(|(_, hit)| hit.revision <= paths.len()) {
+        let mut candidate = fingerprint.clone();
+        for path in &paths[..hit.revision] {
+            ensure!(path.symlink_metadata()?.is_file(), "unsafe event");
+            let mut event = blake3::Hasher::new();
+            event.update_reader(File::open(path)?)?;
+            candidate.update(event.finalize().as_bytes());
+        }
+        if candidate.finalize().to_hex().as_str() == key {
+            state = hit;
+            fingerprint = candidate;
         }
     }
-    for (path, bytes) in records {
+    for path in &paths[state.revision..] {
         let n = state.revision + 1;
-        ensure!(
-            path == dir.join(format!("{n:08}.json")),
-            "gap or conflict in journal"
-        );
-        ensure!(fs::symlink_metadata(&path)?.is_file(), "unsafe event");
+        ensure!(path.symlink_metadata()?.is_file(), "unsafe event");
+        let bytes = fs::read(path)?;
+        fingerprint.update(blake3::hash(&bytes).as_bytes());
         let v: Value = crate::strict::parse(&bytes)?;
         let body = &v["body"];
         let digest = hash(body);
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1 | 2)),
+                && matches!(body["schema"].as_u64(), Some(1..=5)),
             "invalid event"
         );
-        if body["schema"] == 2 && body["op"] == "next" {
+        let before_claim = matches!(body["op"].as_str(), Some("next" | "_defer"));
+        if body["schema"] == 3 && before_claim {
+            state.adapt(&body["analysis"])?;
+        }
+        if body["schema"] != 1 && body["op"] == "next" {
             state.replay_choice = Some(
                 body["selected"]
                     .as_str()
@@ -79,7 +84,25 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
                     .to_string(),
             );
         }
-        state.apply(body["op"].as_str().unwrap_or(""), &body["args"])?;
+        let registry_edit = matches!(body["op"].as_str(), Some("patch" | "revise"));
+        let now = if body["schema"] == 4 || body["schema"] == 5 && !registry_edit {
+            body["issued"]
+                .as_u64()
+                .ok_or_else(|| anyhow::anyhow!("missing reservation time"))?
+        } else {
+            0
+        };
+        state.legacy_registry_reset = registry_edit && body["schema"] != 5;
+        state.apply_at(body["op"].as_str().unwrap_or(""), &body["args"], now)?;
+        state.legacy_registry_reset = false;
+        if body["schema"] == 5 && body["op"] == "claim" {
+            state.bind_assignment(&body["args"])?;
+        }
+        if matches!(body["schema"].as_u64(), Some(4 | 5)) && body.get("analysis").is_some()
+            || body["schema"] == 3 && !before_claim
+        {
+            state.adapt(&body["analysis"])?;
+        }
         ensure!(state.revision == n, "duplicate event");
         if let Some(until) = body["lease_until"].as_u64() {
             state.lease_until = Some(until);
@@ -90,6 +113,40 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
 }
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
+    run_controlled(op, args, None)
+}
+
+fn acquire(file: &File, shared: bool, control: Option<&crate::mcp::Control>) -> Result<()> {
+    loop {
+        if let Some(c) = control {
+            c.check()?;
+        }
+        let result = if shared {
+            fs2::FileExt::try_lock_shared(file)
+        } else {
+            fs2::FileExt::try_lock_exclusive(file)
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+pub(crate) fn run_controlled(
+    op: &str,
+    args: &Value,
+    control: Option<&crate::mcp::Control>,
+) -> Result<Value> {
+    if let Some(c) = control {
+        c.check()?;
+    }
     ensure!(!op.starts_with('_'), "reserved operation");
     ensure!(
         args.is_object() || args.is_null(),
@@ -102,18 +159,31 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = op == "merge-preview"
+    let read_only = matches!(op, "export-plan" | "changes" | "review-work")
+        || op == "merge-preview"
         || matches!(
             op,
-            "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
+            "preview" | "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
         );
     let cwd = std::env::current_dir()?;
     let base = cwd
         .ancestors()
         .find(|p| {
-            p.join(".salem").symlink_metadata().is_ok() || p.join(".git").symlink_metadata().is_ok()
+            p.join(".salem").symlink_metadata().is_ok()
+                || [".git", ".hg", ".svn"]
+                    .iter()
+                    .any(|m| p.join(m).symlink_metadata().is_ok())
         })
         .unwrap_or(&cwd);
+    if op == "versioning" {
+        return Ok(versioning());
+    }
+    if op == "git-changes" {
+        return crate::gitops::changes(base);
+    }
+    if matches!(op, "handoff" | "sync") {
+        anyhow::bail!("Git publishing removed. Run salem versioning for recovery options");
+    }
     if op == "detect" {
         return Ok(crate::import::detect(base));
     }
@@ -149,9 +219,6 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
         "invalid plan_id"
     );
-    if op == "sync" {
-        return crate::gitops::sync(base, id, args);
-    }
     let cache = root.join("cache").join(format!("{id}.sqlite3"));
     let dir = if id == "default" {
         root.join("events")
@@ -183,16 +250,55 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     }
     check_dir(root)?;
 
+    #[cfg(not(windows))]
     let lock = File::open(root)?;
+    #[cfg(windows)]
+    let lock = {
+        // LockFileEx needs a regular file. Keep one stable handle target for
+        // all plans and never follow an existing reparse point.
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let handle = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(0x0020_0000)
+            .open(root.join("coordinator.lock"))?;
+        let meta = handle.metadata()?;
+        ensure!(
+            meta.is_file() && meta.file_attributes() & 0x400 == 0,
+            "unsafe lock"
+        );
+        handle
+    };
     if read_only {
-        fs2::FileExt::lock_shared(&lock)?;
+        acquire(&lock, true, control)?;
         if !dir.try_exists()? && op == "status" {
             return State::default().summary();
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
+        if op == "batch" || (op == "simulate" && args.get("waves").is_some()) {
+            let stale = state.audit(base)?;
+            ensure!(
+                stale["stale"] == json!([]),
+                "stale verification evidence, audit and invalidate before forecasting"
+            );
+        }
+        if op == "export-plan" {
+            return Ok(state.export_plan());
+        }
+        if op == "changes" {
+            let mut report = state.observe(base, true, state.active_id().as_deref())?;
+            report.as_object_mut().unwrap().remove("stamps");
+            report["revision"] = json!(state.revision);
+            return Ok(report);
+        }
+        if op == "review-work" {
+            return crate::gitops::review(base, &state, args);
+        }
         if op == "merge-preview" {
-            return state.reimport(&crate::import::preview(base, args)?);
+            return state.reimport(&crate::import::preview(base, args)?, args);
         }
         if op == "context" {
             return state.compile(base, args);
@@ -202,7 +308,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         }
         return state.inspect(op, args);
     }
-    fs2::FileExt::lock_exclusive(&lock)?;
+    acquire(&lock, false, control)?;
     if op == "plan" && !dir.try_exists()? {
         State::default().apply(op, args)?;
         fs::create_dir(&dir)?;
@@ -217,16 +323,47 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             upstream["digest"] == args["digest"],
             "source changed since preview"
         );
-        let result = state.reimport(&upstream)?;
+        let result = state.reimport(&upstream, args)?;
+        ensure!(result["mapping_required"] != true, "mapping required");
+        ensure!(args["revision"] == result["revision"], "revision mismatch");
+        if let Some(review) = result.get("review") {
+            ensure!(
+                review == &args["review"],
+                "mapping changed or missing review, run merge-preview"
+            );
+        }
         ensure!(
             result["conflicts"] == json!([]),
             "conflicting migration; inspect merge-preview"
         );
-        incoming = json!({"revision":args["revision"],"tasks":result["tasks"],"baseline":upstream["tasks"]});
+        if result["unchanged"] == true {
+            return state.summary();
+        }
+        incoming = json!({"revision":args["revision"],"tasks":result["tasks"],"baseline":result["baseline"]});
         ("_merged", &incoming)
     } else {
         (op, args)
     };
+    let git_claim = op == "claim" && args.get("base").is_some();
+    if git_claim {
+        ensure!(
+            args["base"] == crate::gitops::coordinator(base, &state)?,
+            "coordinator HEAD changed"
+        );
+    }
+    // Review under the coordinator lock. The journal stores the accepted commit
+    // and grant revision, so replay never needs a checkout or a worker process.
+    let mut submission = None;
+    if op == "complete" {
+        if let Some(assigned) = args["id"].as_str().and_then(|id| state.assignment_base(id)) {
+            submission = Some(crate::gitops::submission(base, &state, args, assigned)?);
+        } else {
+            ensure!(
+                args.get("assignment_revision").is_none() && args.get("commit").is_none(),
+                "no Git assignment"
+            );
+        }
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
@@ -241,29 +378,90 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         }
     }
     if op == "isolate" {
+        ensure!(!state.has_claims(), "finish reservations before isolation");
         return crate::gitops::isolate(base, &state, args);
     }
-    if op == "handoff" {
-        return crate::handoff::create(base, &dir, id, args, &state);
+    if state.has_claims() && op == "next" {
+        anyhow::bail!("use claim for parallel work, or finish existing reservations");
     }
-    if op == "next" {
+    let parallel = state.has_claims() || op == "claim";
+    let active = state.target(args);
+    let mut analysis = Value::Null;
+    let mut op = op;
+    if op == "claim" && args["revision"] == before {
+        let observed = state.observe(base, true, None)?;
+        ensure!(
+            !observed["affected"]
+                .as_array()
+                .unwrap()
+                .contains(&args["id"]),
+            "task inputs changed, refresh before claiming"
+        );
+    }
+    if op == "next" && active.is_none() && args["revision"] == before {
+        let external = state.observe(base, true, None)?;
+        if external["stamps"] != json!({}) {
+            state.adapt(&external)?;
+            if state.must_defer() {
+                op = "_defer";
+            }
+            analysis = external;
+        }
+    }
+    if matches!(op, "next" | "claim") {
         ensure!(
             state.audit(base)?["stale"] == json!([]),
             "stale verification evidence, audit then invalidate affected work"
         );
     }
     if matches!(op, "check" | "verify" | "complete") {
-        state.enforce(base, args, op)?;
+        state.enforce(
+            base,
+            args,
+            if parallel && op == "complete" {
+                "verify"
+            } else {
+                op
+            },
+        )?;
     }
     let checked;
     let (op, args) = if op == "check" {
-        checked = state.check(base, args)?;
+        let Some(result) = state.check(base, args)? else {
+            return state.summary();
+        };
+        checked = result;
         ("_checked", &checked)
     } else {
         (op, args)
     };
-    state.apply(op, args)?;
+    state.apply_at(op, args, now)?;
+    if git_claim && state.revision != before {
+        state.bind_assignment(args)?;
+    }
     if state.revision != before
+        && matches!(
+            op,
+            "plan" | "complete" | "refresh" | "patch" | "revise" | "_merged" | "block"
+        )
+    {
+        let scan = matches!(op, "complete" | "refresh" | "block");
+        let delta = state.observe(
+            base,
+            scan,
+            if op == "complete" {
+                active.as_deref()
+            } else {
+                None
+            },
+        )?;
+        if delta["stamps"] != json!({}) || matches!(op, "patch" | "revise" | "_merged") {
+            state.adapt(&delta)?;
+            analysis = delta;
+        }
+    }
+    if state.revision != before
+        && !parallel
         && matches!(op, "next" | "checkpoint" | "takeover")
         && args.get("lease_seconds").is_some()
     {
@@ -274,21 +472,47 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         );
         state.lease_until = Some(now + ttl);
     }
-    let result = state.summary()?;
+    let mut result = state.summary()?;
+    if matches!(op, "intent" | "reconcile") {
+        result["effect"] = state.effect_receipt(op, args, state.revision != before)?;
+    }
+    if let Some(review) = submission {
+        result["submission"] = review;
+    }
+    if op == "complete" && state.revision != before {
+        if let Some(id) = &active {
+            result["linked_tasks"] = state.linked(id)?;
+        }
+    }
+    if op == "plan" {
+        result["versioning"] = versioning();
+    }
+    if !analysis.is_null() && analysis["changes"] != json!([]) {
+        result["replan"] = analysis.clone();
+        result["replan"].as_object_mut().unwrap().remove("stamps");
+    }
     if state.revision != before {
-        let body = json!({"schema":2,"selected":result["active"]["id"],"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
+        let mut body = json!({"schema":2,"selected":result["active"]["id"],"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
+        if !analysis.is_null() {
+            body["schema"] = json!(3);
+            body["analysis"] = analysis;
+        }
+        if parallel {
+            body["schema"] = json!(4);
+            body["issued"] = json!(now);
+        }
+        if git_claim || matches!(op, "patch" | "revise") && args.get("registry").is_some() {
+            body["schema"] = json!(5);
+        }
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));
-        let tmp = dir.join(format!(".{}.tmp", std::process::id()));
-        let mut out = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        if let Some(c) = control {
+            c.commit()?;
+        }
         let bytes = format!("{event}\n");
-        out.write_all(bytes.as_bytes())?;
+        publish(&dir, &path, bytes.as_bytes())?;
         fingerprint.update(blake3::hash(bytes.as_bytes()).as_bytes());
         state.digest = hash(&body);
-        out.sync_all()?;
-        fs::hard_link(&tmp, path)?;
-        fs::remove_file(tmp)?;
-        File::open(&dir)?.sync_all()?;
         lock.sync_all()?;
     }
     if let Err(error) = crate::cache::save(&cache, fingerprint.finalize().to_hex().as_str(), &state)
@@ -296,4 +520,43 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         eprintln!("cache skipped: {error}");
     }
     Ok(result)
+}
+
+// A stale scratch file may belong to an interrupted writer whose PID was reused.
+// Never open or remove one that we did not create.
+fn publish(dir: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
+    for attempt in 0..128 {
+        let tmp = dir.join(format!(".{}.{attempt}.tmp", std::process::id()));
+        let mut out = match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let write = out
+            .write_all(bytes)
+            .and_then(|_| out.sync_all())
+            .and_then(|_| fs::hard_link(&tmp, path));
+        drop(out);
+        let cleanup = fs::remove_file(&tmp);
+        write?;
+        // Windows has no portable directory fsync. The file was flushed
+        // before the atomic no-replace link above.
+        #[cfg(not(windows))]
+        File::open(dir)?.sync_all()?;
+        if let Err(e) = cleanup {
+            eprintln!("journal committed, temporary file retained: {e}");
+        }
+        return Ok(());
+    }
+    anyhow::bail!("journal scratch names exhausted; inspect temporary files")
+}
+
+fn versioning() -> Value {
+    json!({
+        "local":"Keep .salem/ private for personal progress. Ignore it in your VCS and back it up separately.",
+        "plan":"Use salem export-plan to share reviewed task contracts without checkpoints or execution evidence. Import via salem plan in a fresh workspace.",
+        "journal":"Share .salem/events/ or .salem/events-PLAN_ID/ with matching source files for exact resume. Review notes and paths for secrets. Use one writer per plan and never merge divergent event files.",
+        "exclude":"Exclude .salem/cache/ and private trust profiles. Share .salem/config.toml only for reviewed team defaults.",
+        "automatic_vcs_changes":false
+    })
 }

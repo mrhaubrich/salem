@@ -36,7 +36,19 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn patch(&mut self, v: &Value) -> Result<()> {
+    pub(super) fn registry_changed_for(&self, next: &State, task: &Task) -> bool {
+        [
+            ("requirements", &task.requirements),
+            ("decisions", &task.decisions),
+        ]
+        .into_iter()
+        .any(|(kind, ids)| {
+            ids.iter()
+                .any(|id| self.registry[kind].get(id) != next.registry[kind].get(id))
+        })
+    }
+
+    pub(super) fn patch(&mut self, v: &Value) -> Result<BTreeSet<String>> {
         let mut tasks = self.original.clone();
         if let Some(remove) = v.get("remove") {
             for id in serde_json::from_value::<Vec<String>>(remove.clone())? {
@@ -63,33 +75,18 @@ impl State {
         self.revise(&change)
     }
 
-    pub(super) fn batch(&self, args: &Value) -> Result<Value> {
-        let limit = args["limit"].as_u64().unwrap_or(4);
-        ensure!((1..=32).contains(&limit), "limit outside 1..32");
-        let mut ids = Vec::new();
-        let mut busy = BTreeSet::new();
-        let mut skipped = Vec::new();
-        for id in self.active.iter().cloned().chain(self.ready()?) {
-            let t = &self.tasks[&id];
-            let keys: BTreeSet<_> = t
-                .files
-                .iter()
-                .map(|s| s.replace('\\', "/").to_lowercase())
-                .collect();
-            if keys.is_empty() || !keys.is_disjoint(&busy) {
-                skipped.push(id);
-                if self.active.is_some() && busy.is_empty() {
-                    break;
-                }
-                continue;
-            }
-            busy.extend(keys);
-            ids.push(id);
-            if ids.len() as u64 >= limit {
-                break;
-            }
-        }
-        Ok(json!({"ids":ids,"skipped":skipped,"preview":true}))
+    pub(crate) fn effect_receipt(&self, op: &str, args: &Value, appended: bool) -> Result<Value> {
+        let key = nonempty(args, "key")?;
+        let state = if self.effects.contains(&key) {
+            "applied"
+        } else if self.pending_effect["key"] == key {
+            "pending"
+        } else {
+            "absent"
+        };
+        Ok(
+            json!({"key":key,"state":state,"may_start":op=="intent" && appended && state=="pending"}),
+        )
     }
 
     pub(super) fn intent(&mut self, op: &str, v: &Value) -> Result<()> {

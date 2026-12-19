@@ -1,9 +1,15 @@
+#[path = "adapt.rs"]
+mod adapt;
 #[path = "advanced.rs"]
 mod advanced;
 #[path = "check.rs"]
 pub(crate) mod check;
+#[path = "claims.rs"]
+mod claims;
 #[path = "merge.rs"]
 mod merge;
+#[path = "planning.rs"]
+mod planning;
 #[path = "policy.rs"]
 mod policy;
 #[path = "source.rs"]
@@ -50,6 +56,8 @@ pub struct Task {
     constraints: Vec<String>,
     #[serde(default)]
     files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    resources: Vec<String>,
     #[serde(default)]
     forbid_imports: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,12 +68,18 @@ fn unit_effort() -> u32 {
     1
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct State {
     #[serde(skip)]
     pub(crate) replay_choice: Option<String>,
+    #[serde(default)]
+    tracking: adapt::Tracking,
+    #[serde(default)]
+    claims: BTreeMap<String, claims::Claim>,
     import_base: Vec<Task>,
     registry: Value,
+    #[serde(skip)]
+    pub(crate) legacy_registry_reset: bool,
     original: Vec<Task>,
     pending_effect: Value,
     effects: BTreeSet<String>,
@@ -139,6 +153,12 @@ impl State {
                     .as_ref()
                     .is_none_or(|name| !name.is_empty() && !t.files.is_empty()),
                 "checks require an ID and inputs"
+            );
+            ensure!(
+                t.resources.iter().all(|key| !key.is_empty()
+                    && key.trim() == key
+                    && !key.chars().any(char::is_control)),
+                "invalid resource name"
             );
             ensure!(t.effort > 0, "zero effort");
             ensure!(
@@ -250,6 +270,15 @@ impl State {
         Ok(ids)
     }
 
+    fn tier(&self, task: &Task) -> &'static str {
+        let failures = self.failures.get(&task.id).copied().unwrap_or_default();
+        match task.difficulty.saturating_add((failures.min(2) * 2) as u8) {
+            1 | 2 => "small",
+            3 => "medium",
+            _ => "review",
+        }
+    }
+
     fn context(&self, id: &str) -> Result<Value> {
         let task = self
             .tasks
@@ -264,6 +293,12 @@ impl State {
             parent = t.parent.as_ref();
         }
         let mut data = json!(task);
+        if let Some(review) = self.tracking.review.get(id) {
+            data["needs_review"] = json!(review);
+        }
+        if let Some(claim) = self.claims.get(id) {
+            data["claim"] = json!(claim);
+        }
         data["ancestors"] = json!(ancestors);
         data["step"] = json!(step);
         let failures = self.failures.get(id).copied().unwrap_or_default();
@@ -272,13 +307,7 @@ impl State {
         data["note"] = json!(note);
         data["state"] = json!(self.status[id]);
         data["integration"] = json!(self.groups.contains(id));
-        data["tier"] = json!(
-            match task.difficulty.saturating_add((failures.min(2) * 2) as u8) {
-                1 | 2 => "small",
-                3 => "medium",
-                _ => "review",
-            }
-        );
+        data["tier"] = json!(self.tier(task));
         Ok(data)
     }
 
@@ -336,11 +365,16 @@ impl State {
     pub fn inspect(&self, op: &str, args: &Value) -> Result<Value> {
         let mut data = match op {
             "batch" => self.batch(args)?,
+            "preview" => self.preview_change(args)?,
+            "simulate" if args.get("waves").is_some() => self.waves(args)?,
             "queue" => self.queue(args)?,
             "context" => self.context(&nonempty(args, "id")?)?,
             "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
             "simulate" => {
-                json!({"policy":self.policy,"ranking":self.ranked()?,"order":self.order()?,"ready":self.ready()?})
+                let order = self.order()?;
+                let ranking = self.rank_order(&order);
+                let ready: Vec<_> = ranking.iter().map(|row| &row["id"]).collect();
+                json!({"policy":self.policy,"ranking":ranking,"order":order,"ready":ready})
             }
             _ => return self.summary(),
         };
@@ -362,7 +396,32 @@ impl State {
             .collect())
     }
 
-    fn eligible(&self) -> Result<Vec<(String, u64)>> {
+    fn eligible(&self) -> Vec<(String, u64)> {
+        let mut ready = Vec::new();
+        let mut unlocks = BTreeMap::new();
+        for t in self.tasks.values() {
+            if self.status[&t.id] != "pending" || self.tracking.review.contains_key(&t.id) {
+                continue;
+            }
+            // Only a single outstanding prerequisite can immediately unlock this task.
+            let mut missing = t
+                .requires
+                .iter()
+                .filter(|id| self.status[*id] != "verified");
+            match missing.next() {
+                None => ready.push(&t.id),
+                Some(id) if missing.next().is_none() => *unlocks.entry(id).or_insert(0) += 1,
+                Some(_) => {}
+            }
+        }
+        ready
+            .into_iter()
+            .map(|id| (id.clone(), unlocks.get(id).copied().unwrap_or_default()))
+            .collect()
+    }
+
+    #[cfg(test)]
+    fn eligible_sql(&self) -> Result<Vec<(String, u64)>> {
         let db = rusqlite::Connection::open_in_memory()?;
         db.execute_batch(include_str!("schema.sql"))?;
         for t in self.tasks.values() {
@@ -380,17 +439,26 @@ impl State {
             }
         }
         let mut query = db.prepare("SELECT id,unlocks FROM ranked")?;
-        let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        rows.map(|row| {
+            let (id, unlocks) = row?;
+            Ok((id, u64::try_from(unlocks)?))
+        })
+        .collect()
     }
 
     pub fn apply(&mut self, op: &str, v: &Value) -> Result<()> {
+        self.apply_at(op, v, 0)
+    }
+
+    pub(crate) fn apply_at(&mut self, op: &str, v: &Value, now: u64) -> Result<()> {
         if let Some(value) = v.get("operation_id") {
             let key = value
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| anyhow::anyhow!("invalid operation_id"))?;
-            let fingerprint = blake3::hash(json!([op, v]).to_string().as_bytes())
+            let request_op = if op == "_defer" { "next" } else { op };
+            let fingerprint = blake3::hash(json!([request_op, v]).to_string().as_bytes())
                 .to_hex()
                 .to_string();
             if let Some(old) = self.requests.get(key) {
@@ -419,10 +487,41 @@ impl State {
                 "active work belongs to another worker"
             );
         }
+        if self.has_claims() {
+            ensure!(
+                matches!(
+                    op,
+                    "claim"
+                        | "checkpoint"
+                        | "block"
+                        | "complete"
+                        | "takeover"
+                        | "verify"
+                        | "_checked"
+                        | "unblock"
+                        | "resolve"
+                ),
+                "finish or block reservations first"
+            );
+        }
         match op {
-            "patch" => self.patch(v)?,
+            "claim" => self.reserve(op, v, now)?,
+            "takeover" if self.has_claims() => self.reserve(op, v, now)?,
+            "_defer" => ensure!(self.must_defer(), "invalid deferred claim"),
+            "refresh" => {
+                ensure!(
+                    self.active.is_none(),
+                    "finish or block active work before external refresh"
+                );
+            }
+            "resolve" => self.resolve(v)?,
+            "patch" => {
+                self.patch(v)?;
+            }
             "intent" | "reconcile" => self.intent(op, v)?,
-            "revise" => self.revise(v)?,
+            "revise" => {
+                self.revise(v)?;
+            }
             "takeover" => {
                 ensure!(self.active.is_some(), "nothing to reclaim");
                 nonempty(v, "note")?;
@@ -475,11 +574,15 @@ impl State {
                 }
                 let (ready, id) = if let Some(selected) = self.replay_choice.take() {
                     let ready: Vec<String> =
-                        self.eligible()?.into_iter().map(|pair| pair.0).collect();
+                        self.eligible().into_iter().map(|pair| pair.0).collect();
                     ensure!(ready.contains(&selected), "ineligible saved choice");
                     (ready, selected)
                 } else {
                     let ready = self.ready()?;
+                    ensure!(
+                        !ready.is_empty() || self.tracking.review.is_empty(),
+                        "review required, inspect needs_review in status"
+                    );
                     let id = ready.first().context("no eligible task")?.clone();
                     (ready, id)
                 };
@@ -528,10 +631,16 @@ impl State {
                 self.status.insert(id, to.into());
             }
             "checkpoint" | "block" | "complete" => {
-                let id = self
-                    .active
-                    .clone()
-                    .ok_or_else(|| anyhow::anyhow!("no active task"))?;
+                let id = if self.has_claims() {
+                    self.owned_step(op, v, now)?
+                } else {
+                    let id = self.active.clone().context("no active task")?;
+                    ensure!(
+                        v.get("id").is_none_or(|given| given == &id),
+                        "active task mismatch"
+                    );
+                    id
+                };
                 let p = self.progress.entry(id.clone()).or_default();
                 let total = self.tasks[&id].steps.len();
                 if op == "checkpoint" {
@@ -584,14 +693,19 @@ impl State {
                 verified += u64::from(t.effort);
             }
         }
-        Ok(
-            json!({"revision":self.revision,"active":active,"ready":self.ready()?,
+        let mut summary = json!({"revision":self.revision,"active":active,"ready":self.ready()?,
             "pending_effect":self.pending_effect,"lease_until":self.lease_until,"policy":self.policy,"worker":self.worker,"milestones":self.milestones(),
             "progress":{"total_effort":total,"verified_effort":verified,"total_steps":steps,"recorded_steps":done},
             "complete":!self.tasks.is_empty() && self.status.values().all(|s|s=="verified"),
             "reported":self.status.values().filter(|s|s.as_str()=="reported").count(),
-            "states":self.status}),
-        )
+            "states":self.status});
+        if self.has_claims() {
+            summary["claims"] = json!(self.claims);
+        }
+        if !self.tracking.review.is_empty() {
+            summary["needs_review"] = json!(self.tracking.review);
+        }
+        Ok(summary)
     }
 }
 
@@ -603,6 +717,27 @@ mod tests {
         json!({"id":id, "phase":"foundation", "objective":"Implement contract",
                "acceptance":"All contract tests pass", "steps":["Run tests"],
                "requires":[], "importance":3, "difficulty":2})
+    }
+
+    #[test]
+    fn eligibility_matches_sql_for_every_diamond_state() -> Result<()> {
+        let mut tasks = ["A", "B", "C", "D"].map(task);
+        tasks[1]["requires"] = json!(["A"]);
+        tasks[2]["requires"] = json!(["A"]);
+        tasks[3]["requires"] = json!(["B", "C"]);
+        let mut state = State::default();
+        state.apply("plan", &json!({"revision":0,"tasks":tasks}))?;
+        let statuses = ["pending", "running", "reported", "verified", "blocked"];
+        for mut code in 0..statuses.len().pow(4) {
+            for status in state.status.values_mut() {
+                *status = statuses[code % statuses.len()].into();
+                code /= statuses.len();
+            }
+            let mut expected = state.eligible_sql()?;
+            expected.sort();
+            assert_eq!(state.eligible(), expected, "{:?}", state.status);
+        }
+        Ok(())
     }
 
     #[test]

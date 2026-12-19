@@ -1,0 +1,429 @@
+{
+  "revision": 0,
+  "policy": "global",
+  "tasks": [
+    {
+      "id": "T18_setup",
+      "phase": "development",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "development.json",
+        "SELF_HOST.md",
+        "tests/self_host.py",
+        "ROADMAP.md",
+        "backlog.json",
+        "AGENTS.md",
+        "PROGRESS.md",
+        ".github/workflows/check.yml"
+      ],
+      "objective": "Reconcile the 28 roadmap items into a reusable development plan and run it locally.",
+      "acceptance": "Two imports create one baseline. Review all roadmap IDs, verify the plan, recover from events alone and retain batch default four.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T10_claims",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 5,
+      "requires": [],
+      "files": [
+        "src/model.rs",
+        "src/store.rs",
+        "src/planning.rs",
+        "src/claims.rs",
+        "tests/claims.py"
+      ],
+      "objective": "Persist simultaneous independent task reservations and enforce worker ownership.",
+      "acceptance": "Competing claims have one winner. Independent scopes can advance concurrently. Replay preserves ownership and expiration.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T22_assign",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [
+        "T10_claims"
+      ],
+      "files": [
+        "src/gitops.rs",
+        "src/claims.rs",
+        "src/store.rs",
+        "tests/assignments.py"
+      ],
+      "objective": "Bind returned work to durable assignments and reject stale or duplicate submissions.",
+      "acceptance": "A stale base or transferred lease prevents submission. A valid result can be submitted only once.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T22_integrate",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [
+        "T22_assign",
+        "T11_inputs"
+      ],
+      "files": [
+        "src/check.rs",
+        "src/claims.rs",
+        "tests/integration.py"
+      ],
+      "objective": "Verify combined worker results before accepting dependent work.",
+      "acceptance": "A failing combined check leaves dependent tasks unavailable. Rechecking unchanged evidence is idempotent.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T19_symbols",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [],
+      "files": [
+        "src/adapt.rs",
+        "src/source.rs",
+        "tests/adapt.py"
+      ],
+      "objective": "Locate moved declarations across files and present ambiguous matches for review.",
+      "acceptance": "Fixtures distinguish unique moves from duplicate symbols and edited declarations. No ambiguous rewrite is applied.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T8_impact",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "src/policy.rs",
+        "src/planning.rs",
+        "tests/planning.py"
+      ],
+      "objective": "Explain field-level contract changes and dependent reset paths in revision previews.",
+      "acceptance": "A diamond graph identifies the changed field and both causal paths without mutating the journal.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T16_protocol",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [],
+      "files": [
+        "src/mcp.rs",
+        "tests/mcp.py"
+      ],
+      "objective": "Provide typed MCP errors and cancellation boundaries for interrupted requests.",
+      "acceptance": "Malformed input returns a typed error. Cancellation before mutation leaves no new event and later calls succeed.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T11_inputs",
+      "phase": "development",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "src/check.rs",
+        "tests/runtime.py"
+      ],
+      "objective": "Expand trusted check inputs to cover declared toolchain and configuration dependencies.",
+      "acceptance": "A changed external input invalidates cached evidence. Unchanged input passes after a cold replay.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T7_registry",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [
+        "T8_impact"
+      ],
+      "files": [
+        "src/advanced.rs",
+        "src/policy.rs",
+        "tests/registry.py"
+      ],
+      "objective": "Limit registry invalidation to changed entries and their dependents.",
+      "acceptance": "Editing one decision preserves unrelated verified evidence across replay.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T12_recovery",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "src/advanced.rs",
+        "tests/recovery.py"
+      ],
+      "objective": "Inject crashes before and after external effects and exercise recovery.",
+      "acceptance": "No ambiguous effect is retried automatically. Confirmed effects cannot be applied twice.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T14_context",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "src/source.rs",
+        "tests/context.py"
+      ],
+      "objective": "Return useful split guidance when required context exceeds the requested budget.",
+      "acceptance": "Mandatory constraints remain intact. An oversized response identifies a deterministic recovery option.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T20_session",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 4,
+      "requires": [
+        "T14_context",
+        "T16_protocol"
+      ],
+      "files": [
+        "src/source.rs",
+        "src/mcp.rs",
+        "tests/delta.py"
+      ],
+      "objective": "Bind context acknowledgments to a session and emit bounded deltas.",
+      "acceptance": "A fresh session gets full context and a valid delta reconstructs the same contract.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T21_forecast",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [
+        "T10_claims"
+      ],
+      "files": [
+        "src/planning.rs",
+        "tests/wave_benchmark.py"
+      ],
+      "objective": "Include unavailable resources and worker capacity in forecasts.",
+      "acceptance": "Forecasts obey capacity and resource restrictions without making claims.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T23_reconcile",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "src/import.rs",
+        "src/merge.rs",
+        "tests/migration.py"
+      ],
+      "objective": "Flag potentially redundant imported objectives and require concrete evidence for completion.",
+      "acceptance": "A checked box or similar title never marks work verified. A duplicate candidate identifies its source.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T24_mapping",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [
+        "T23_reconcile"
+      ],
+      "files": [
+        "src/import.rs",
+        "tests/mapping.py"
+      ],
+      "objective": "Support reviewed declarative mappings for additional task layouts.",
+      "acceptance": "Unknown layouts fail closed. A reviewed fixture passes initial, unchanged and changed-source tests.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T3_upgrade",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "tests/upgrade.py",
+        "src/store.rs"
+      ],
+      "objective": "Exercise interrupted schema upgrades and rollback on mixed journal versions.",
+      "acceptance": "Old journals resume and a failed upgrade leaves the original backup restorable.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T5_scale",
+      "phase": "development",
+      "importance": 2,
+      "difficulty": 3,
+      "requires": [
+        "T19_symbols"
+      ],
+      "files": [
+        "tests/journal_benchmark.py",
+        "tests/symbol_benchmark.py",
+        "BENCHMARKS.md"
+      ],
+      "objective": "Measure large journal and symbol index recovery in a representative repository.",
+      "acceptance": "Publish repeatable cold and warm timing and memory results with correctness checks.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T9_aging",
+      "phase": "development",
+      "importance": 3,
+      "difficulty": 3,
+      "requires": [],
+      "files": [
+        "tests/aging.py",
+        "src/policy.rs"
+      ],
+      "objective": "Test adaptive aging and starvation guarantees across replay and plan edits.",
+      "acceptance": "Long-running fixtures preserve stable ties and promotion order before and after cache deletion.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T17_hosts",
+      "phase": "development",
+      "importance": 2,
+      "difficulty": 3,
+      "requires": [
+        "T16_protocol"
+      ],
+      "files": [
+        "src/install.rs",
+        "src/client.rs",
+        "tests/hosts.py"
+      ],
+      "objective": "Exercise real installation, resume and removal in disposable host profiles.",
+      "acceptance": "Record per-host evidence, preserve existing user settings and explicitly list unavailable hosts.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T26_eval",
+      "phase": "development",
+      "importance": 2,
+      "difficulty": 3,
+      "requires": [
+        "T5_scale",
+        "T21_forecast"
+      ],
+      "files": [
+        "BENCHMARKS.md",
+        "tests/evaluation.py"
+      ],
+      "objective": "Evaluate routing and verification costs on real workloads within an approved budget.",
+      "acceptance": "Publish measured failures, latency, cost and unknowns. No paid runs without authorization.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T27_release",
+      "phase": "development",
+      "importance": 2,
+      "difficulty": 3,
+      "requires": [
+        "T3_upgrade",
+        "T17_hosts"
+      ],
+      "files": [
+        ".github/workflows/check.yml",
+        "tests/package.py",
+        "tests/upgrade.py"
+      ],
+      "objective": "Exercise reproducible installation and rollback on each supported platform.",
+      "acceptance": "Record per-platform artifacts, checksum verification and rollback results.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    },
+    {
+      "id": "T28_review",
+      "phase": "development",
+      "importance": 2,
+      "difficulty": 3,
+      "requires": [
+        "T27_release",
+        "T26_eval",
+        "T22_integrate"
+      ],
+      "files": [
+        "SECURITY.md",
+        "VERIFICATION.md",
+        "tests/notices.py"
+      ],
+      "objective": "Complete licensing, security and provenance review before publication.",
+      "acceptance": "Inventory gaps are resolved, reviews recorded and artifacts attested. Publication requires separate authorization.",
+      "steps": [
+        "Exercise the acceptance scenario and reconcile the current behavior",
+        "Implement the scoped change and run its regression checks"
+      ]
+    }
+  ]
+}

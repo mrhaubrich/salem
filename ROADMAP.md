@@ -16,7 +16,7 @@ IDs are stable. Requirements refer to predecessor IDs. Areas indicate logical ow
 |10|Execution|claims|8,9|Implement leases, steps, transitions and progress|Concurrent claim has one winner and parent cannot double-count effort|
 |11|Execution|verification|10|Run trusted checks and persist evidence with bounded logs|Changed inputs or failed parent checks prevent completion|
 |12|Execution|recovery|11|Implement durable intents and failure memory|Crash after effect resumes without duplicate mutation|
-|13|Execution|git|12|Create scoped checkpoints and reconcile remote refs|Fresh clone resumes exact pending step with original index preserved|
+|13|Execution|portability|12|Support private state, portable plans and user-managed journal transfers|Restore matching sources and journal without Git or cache and resume the recorded step|
 |14|Codex|context|8,10|Compile bounded contracts with focused expansion|Mandatory overflow blocks and fresh sessions receive all constraints|
 |15|Codex|cli|13,14|Wire planning, execution, recovery and inspection commands|Empty project to first verified task passes scripted CLI test|
 |16|Codex|mcp|15|Expose shared operations over stdio with typed errors|Protocol replay matches CLI outcomes and cancellation preserves state|
