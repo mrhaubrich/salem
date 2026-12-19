@@ -43,7 +43,7 @@ fn tools() -> Vec<Value> {
         if name=="queue" {
             props["offset"]=json!({"type":"integer","minimum":0});
             props["limit"]=json!({"type":"integer","minimum":1,"maximum":200});
-            props["format"]=json!({"type":"string","enum":["auto","json","toon"]});
+            props["format"]=json!({"type":"string","enum":["auto","json","toon","tokens"]});
         }
         props["plan_id"]=json!({"type":"string"});
         if matches!(name,"intent"|"reconcile"|"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
@@ -62,7 +62,7 @@ fn tools() -> Vec<Value> {
             task["check"]=json!({"type":"string"});
             task["effort"]=json!({"type":"integer","minimum":1});
             for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
-            for field in ["provides","uses","constraints","files","milestones","requirements","decisions"] {
+            for field in ["forbid_imports","provides","uses","constraints","files","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
         }
@@ -75,7 +75,7 @@ fn reply(req: &Value) -> Value {
     let id = &req["id"];
     let p = &req["params"];
     let result = match req["method"].as_str().unwrap_or("") {
-        "initialize" => json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+        "initialize" => json!({"protocolVersion":match p["protocolVersion"].as_str(){Some("2025-11-25")=>"2025-11-25",Some("2025-03-26")=>"2025-03-26",_=>"2025-06-18"},"capabilities":{"tools":{}},
             "serverInfo":{"name":"salem","version":env!("CARGO_PKG_VERSION")}}),
         "ping" => json!({}),
         "tools/list" => json!({"tools":tools()}),

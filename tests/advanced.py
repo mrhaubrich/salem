@@ -93,3 +93,62 @@ with tempfile.TemporaryDirectory() as d:
     tm.write_text('{"master":{"tasks":[{"id":1,"title":"first"},{"id":2,"title":"next","dependencies":[1]}]}}')
     assert run('migrate',source='.taskmaster/tasks/tasks.json')['tasks'][1]['requires']==['T1']
 print('external migration, preservation and conflict handling passed')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)/'project'
+    root.mkdir()
+    def git(*args):return subprocess.check_output(['git',*args],cwd=root,text=True)
+    git('init','-q','-b','main')
+    git('-c','user.name=example','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','base')
+    assert run('hook',hook_event_name='SessionStart')=={}
+    run('plan',revision=0,tasks=[task('A',files=['a'],objective='DO_NOT_INJECT'),task('B',files=['b']),task('C',files=['b'])])
+    assert 'DO_NOT_INJECT' not in json.dumps(run('hook',hook_event_name='SessionStart'))
+    dest=Path(d)/'workers'
+    dest.mkdir()
+    result=run('isolate',revision=1,directory=str(dest))
+    assert len(result['assignments'])==2
+    assert (dest/'A/.git').exists() and (dest/'B/.git').exists()
+    assert run('status')['revision']==1
+    for name in ['A','B']:git('worktree','remove',str(dest/name))
+    p=subprocess.run([binary,'mcp'],cwd=root,input='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}\n',capture_output=True,text=True,check=True)
+    assert json.loads(p.stdout)['result']['protocolVersion']=='2025-11-25'
+print('isolation, lifecycle hints and negotiation passed')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)/'proj'
+    root.mkdir()
+    src=root/'file'
+    src.write_text('v1')
+    import shutil
+    trust=Path(d)/'profile'
+    os.environ['SALEM_TRUST']=str(trust)
+    def profile(name):
+        trust.write_text(json.dumps({'workspace':str(root.resolve()),'checks':{'test':{'argv':[shutil.which(name)],'timeout_seconds':3}}}))
+    profile('false')
+    run('plan',revision=0,tasks=[task('A',check='test',files=['file'])])
+    run('next',revision=1)
+    run('checkpoint',revision=2,step=1,note='ok')
+    run('complete',revision=3,evidence='done')
+    for rev in (4,5):run('check',revision=rev,id='A')
+    run('check',True,revision=6,id='A')
+    assert run('context',id='A')['tier']=='review'
+    profile('true')
+    assert run('check',revision=6,id='A')['complete']
+    assert not run('audit')['stale']
+    profile('false')
+    assert run('audit')['stale']==['A']
+    del os.environ['SALEM_TRUST']
+print('failure escalation and stale environment passed')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)
+    source=root/'layer.py'
+    source.write_text('import prohibited\n')
+    run('plan',revision=0,tasks=[task('a',files=['layer.py'],forbid_imports=['prohibited'])])
+    run('next',revision=1)
+    run('checkpoint',revision=2,step=1,note='implementation done')
+    run('complete',True,revision=3,evidence='invalid')
+    source.write_text('# import prohibited\nimport os\n')
+    run('complete',revision=3,evidence='review')
+    source.write_text('from prohibited import thing\n')
+    run('verify',True,id='a',revision=4,evidence='changed')
+    q=run('queue',format='tokens')
+    assert q['row_tokens']>0
+print('architecture policy and token-aware queue passed')

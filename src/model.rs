@@ -1,14 +1,14 @@
-#[path="merge.rs"]
-mod merge;
 #[path = "advanced.rs"]
 mod advanced;
 #[path = "check.rs"]
 pub(crate) mod check;
+#[path = "merge.rs"]
+mod merge;
 #[path = "policy.rs"]
 mod policy;
 #[path = "source.rs"]
 pub(crate) mod source;
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +50,8 @@ pub struct Task {
     constraints: Vec<String>,
     #[serde(default)]
     files: Vec<String>,
+    #[serde(default)]
+    forbid_imports:Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     origin: Option<Value>,
 }
@@ -60,7 +62,9 @@ fn unit_effort() -> u32 {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
-    import_base:Vec<Task>,
+    #[serde(skip)]
+    pub(crate) replay_choice:Option<String>,
+    import_base: Vec<Task>,
     registry: Value,
     original: Vec<Task>,
     pending_effect: Value,
@@ -137,6 +141,7 @@ impl State {
                 "checks require an ID and inputs"
             );
             ensure!(t.effort > 0, "zero effort");
+            ensure!(t.forbid_imports.iter().all(|s|!s.is_empty() && s.chars().all(|c|c.is_alphanumeric() || c=='_')),"expected import identifiers");
             for symbol in &t.provides {
                 ensure!(
                     !symbol.trim().is_empty()
@@ -298,10 +303,11 @@ impl State {
         }
         let encoding = args["format"].as_str().unwrap_or("auto");
         ensure!(
-            matches!(encoding, "json" | "toon" | "auto"),
+            matches!(encoding, "json" | "toon" | "auto" | "tokens"),
             "unknown encoding"
         );
-        let compact = encoding == "toon"
+        let costs=if encoding=="tokens"{Some((source::tokens(&serde_json::to_string(&toon)?),source::tokens(&serde_json::to_string(&rows)?)))}else{None};
+        let compact = costs.is_some_and(|(a,b)|a<b) || encoding == "toon"
             || (encoding == "auto"
                 && serde_json::to_vec(&toon)?.len() < serde_json::to_vec(&rows)?.len());
         let (format, data) = if compact {
@@ -310,7 +316,7 @@ impl State {
             ("json", json!(rows))
         };
         Ok(
-            json!({"format":format,"rows":data,"total":self.tasks.len(),"next_offset":(end<self.tasks.len()).then_some(end)}),
+            json!({"format":format,"rows":data,"row_tokens":costs.map(|(a,b)|a.min(b)),"total":self.tasks.len(),"next_offset":(end<self.tasks.len()).then_some(end)}),
         )
     }
 
@@ -411,14 +417,16 @@ impl State {
             }
             "plan" => {
                 self.plan(v)?;
-                if v.get("import_digest").is_some(){self.import_base=self.original.clone();}
+                if v.get("import_digest").is_some() {
+                    self.import_base = self.original.clone();
+                }
                 self.imported = v["import_digest"]
                     .as_str()
                     .map(|s| (self.revision + 1, s.to_owned()));
             }
-            "_merged"=>{
+            "_merged" => {
                 self.revise(v)?;
-                self.import_base=serde_json::from_value(v["baseline"].clone())?;
+                self.import_base = serde_json::from_value(v["baseline"].clone())?;
             }
             "rollback" => {
                 let digest = nonempty(v, "digest")?;
@@ -452,11 +460,15 @@ impl State {
                 if self.active.is_some() {
                     return Ok(());
                 }
-                let ready = self.ready()?;
-                let id = ready
-                    .first()
-                    .ok_or_else(|| anyhow::anyhow!("no eligible task"))?
-                    .to_string();
+                let (ready,id)=if let Some(selected)=self.replay_choice.take(){
+                    let ready:Vec<String>=self.eligible()?.into_iter().map(|pair|pair.0).collect();
+                    ensure!(ready.contains(&selected),"ineligible saved choice");
+                    (ready,selected)
+                }else{
+                    let ready=self.ready()?;
+                    let id=ready.first().context("no eligible task")?.clone();
+                    (ready,id)
+                };
                 for candidate in ready {
                     *self.age.entry(candidate).or_default() += 1;
                 }

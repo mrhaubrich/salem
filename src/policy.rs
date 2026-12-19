@@ -149,7 +149,7 @@ impl State {
             }
         }
         next.effects = std::mem::take(&mut self.effects);
-        next.import_base=std::mem::take(&mut self.import_base);
+        next.import_base = std::mem::take(&mut self.import_base);
         next.requests = std::mem::take(&mut self.requests);
         next.revision = self.revision;
         next.digest = std::mem::take(&mut self.digest);

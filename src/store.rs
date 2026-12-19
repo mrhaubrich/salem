@@ -61,9 +61,12 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         let body = &v["body"];
         let digest = hash(body);
         ensure!(
-            v["digest"] == digest && body["prior"] == state.digest && body["schema"] == 1,
+            v["digest"] == digest && body["prior"] == state.digest && matches!(body["schema"].as_u64(),Some(1|2)),
             "invalid event"
         );
+        if body["schema"]==2 && body["op"]=="next"{
+            state.replay_choice=Some(body["selected"].as_str().ok_or_else(||anyhow::anyhow!("missing scheduling decision"))?.to_string());
+        }
         state.apply(body["op"].as_str().unwrap_or(""), &body["args"])?;
         ensure!(state.revision == n, "duplicate event");
         if let Some(until) = body["lease_until"].as_u64() {
@@ -87,10 +90,11 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = op=="merge-preview" || matches!(
-        op,
-        "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
-    );
+    let read_only = op == "merge-preview"
+        || matches!(
+            op,
+            "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
+        );
     let cwd = std::env::current_dir()?;
     let base = cwd
         .ancestors()
@@ -133,7 +137,9 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
         "invalid plan_id"
     );
-    if op=="sync" {return crate::gitops::sync(base,id,args);}
+    if op == "sync" {
+        return crate::gitops::sync(base, id, args);
+    }
     let cache = root.join("cache").join(format!("{id}.sqlite3"));
     let dir = if id == "default" {
         root.join("events")
@@ -173,7 +179,9 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
-        if op=="merge-preview" {return state.reimport(&crate::import::preview(base,args)?);}
+        if op == "merge-preview" {
+            return state.reimport(&crate::import::preview(base, args)?);
+        }
         if op == "context" {
             return state.compile(base, args);
         }
@@ -191,14 +199,22 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
     let incoming;
-    let (op,args)=if op=="reimport"{
-        let upstream=crate::import::preview(base,args)?;
-        ensure!(upstream["digest"]==args["digest"],"source changed since preview");
-        let result=state.reimport(&upstream)?;
-        ensure!(result["conflicts"]==json!([]),"conflicting migration; inspect merge-preview");
-        incoming=json!({"revision":args["revision"],"tasks":result["tasks"],"baseline":upstream["tasks"]});
-        ("_merged",&incoming)
-    }else{(op,args)};
+    let (op, args) = if op == "reimport" {
+        let upstream = crate::import::preview(base, args)?;
+        ensure!(
+            upstream["digest"] == args["digest"],
+            "source changed since preview"
+        );
+        let result = state.reimport(&upstream)?;
+        ensure!(
+            result["conflicts"] == json!([]),
+            "conflicting migration; inspect merge-preview"
+        );
+        incoming = json!({"revision":args["revision"],"tasks":result["tasks"],"baseline":upstream["tasks"]});
+        ("_merged", &incoming)
+    } else {
+        (op, args)
+    };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
@@ -212,6 +228,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             ensure!(now < until, "lease expired; reconcile and take over");
         }
     }
+    if op=="isolate"{return crate::gitops::isolate(base,&state,args);}
     if op == "handoff" {
         return crate::handoff::create(base, &dir, id, args, &state);
     }
@@ -221,6 +238,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             "stale verification evidence, audit then invalidate affected work"
         );
     }
+    if matches!(op,"check"|"verify"|"complete"){state.enforce(base,args,op)?;}
     let checked;
     let (op, args) = if op == "check" {
         checked = state.check(base, args)?;
@@ -242,7 +260,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     }
     let result = state.summary()?;
     if state.revision != before {
-        let body = json!({"schema":1,"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
+        let body = json!({"schema":2,"selected":result["active"]["id"],"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));
         let tmp = dir.join(format!(".{}.tmp", std::process::id()));
