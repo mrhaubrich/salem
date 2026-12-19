@@ -1,0 +1,18 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo generate-lockfile
+        if: hashFiles('Cargo.lock') == ''
+      - run: cargo build --locked
+      - run: cargo test --locked
+      - run: python3 tests/sql.py
+      - run: python3 tests/acceptance.py
+      - run: python3 tests/features.py
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo fmt --check

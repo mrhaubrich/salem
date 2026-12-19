@@ -1,0 +1,291 @@
+[
+  {
+    "id": 1,
+    "phase": "Foundation",
+    "area": "core",
+    "requires": [],
+    "deliverable": "Create Rust workspace, binary, test harness and CI",
+    "test": "Clean locked build passes and help writes nothing"
+  },
+  {
+    "id": 2,
+    "phase": "Foundation",
+    "area": "workspace",
+    "requires": [
+      1
+    ],
+    "deliverable": "Resolve root and implement lazy initialization",
+    "test": "Two plan starts preserve IDs and status leaves empty directory untouched"
+  },
+  {
+    "id": 3,
+    "phase": "Foundation",
+    "area": "records",
+    "requires": [
+      2
+    ],
+    "deliverable": "Implement schemas, canonical hashing and revision storage",
+    "test": "Tampered object rejected and shuffled keys hash identically"
+  },
+  {
+    "id": 4,
+    "phase": "Foundation",
+    "area": "journal",
+    "requires": [
+      3
+    ],
+    "deliverable": "Implement writer lock, durable events and deterministic replay",
+    "test": "Duplicate operation applies once and incompatible forks conflict"
+  },
+  {
+    "id": 5,
+    "phase": "Foundation",
+    "area": "index",
+    "requires": [
+      4
+    ],
+    "deliverable": "Build SQLite projection and reverse dependency lookup",
+    "test": "Delete cache and recover identical graph and status"
+  },
+  {
+    "id": 6,
+    "phase": "Planning",
+    "area": "graph",
+    "requires": [
+      5
+    ],
+    "deliverable": "Implement recursive tasks, steps, milestones and gates",
+    "test": "Reject parent and expanded dependency cycles"
+  },
+  {
+    "id": 7,
+    "phase": "Planning",
+    "area": "contracts",
+    "requires": [
+      6
+    ],
+    "deliverable": "Validate requirement coverage, blueprint, symbols and acceptance registry",
+    "test": "Missing producers block readiness and valid future symbols resolve"
+  },
+  {
+    "id": 8,
+    "phase": "Planning",
+    "area": "planning",
+    "requires": [
+      7
+    ],
+    "deliverable": "Implement plan-only, revision diff and targeted invalidation",
+    "test": "One interface change marks only dependent evidence stale"
+  },
+  {
+    "id": 9,
+    "phase": "Execution",
+    "area": "scheduler",
+    "requires": [
+      6
+    ],
+    "deliverable": "Rank eligible leaves and explain cross-phase decisions",
+    "test": "Golden tests cover ties, strict deadlock, adaptive selection and aging"
+  },
+  {
+    "id": 10,
+    "phase": "Execution",
+    "area": "claims",
+    "requires": [
+      8,
+      9
+    ],
+    "deliverable": "Implement leases, steps, transitions and progress",
+    "test": "Concurrent claim has one winner and parent cannot double-count effort"
+  },
+  {
+    "id": 11,
+    "phase": "Execution",
+    "area": "verification",
+    "requires": [
+      10
+    ],
+    "deliverable": "Run trusted checks and persist evidence with bounded logs",
+    "test": "Changed inputs or failed parent checks prevent completion"
+  },
+  {
+    "id": 12,
+    "phase": "Execution",
+    "area": "recovery",
+    "requires": [
+      11
+    ],
+    "deliverable": "Implement durable intents and failure memory",
+    "test": "Crash after effect resumes without duplicate mutation"
+  },
+  {
+    "id": 13,
+    "phase": "Execution",
+    "area": "git",
+    "requires": [
+      12
+    ],
+    "deliverable": "Create scoped checkpoints and reconcile remote refs",
+    "test": "Fresh clone resumes exact pending step with original index preserved"
+  },
+  {
+    "id": 14,
+    "phase": "Codex",
+    "area": "context",
+    "requires": [
+      8,
+      10
+    ],
+    "deliverable": "Compile bounded contracts with focused expansion",
+    "test": "Mandatory overflow blocks and fresh sessions receive all constraints"
+  },
+  {
+    "id": 15,
+    "phase": "Codex",
+    "area": "cli",
+    "requires": [
+      13,
+      14
+    ],
+    "deliverable": "Wire planning, execution, recovery and inspection commands",
+    "test": "Empty project to first verified task passes scripted CLI test"
+  },
+  {
+    "id": 16,
+    "phase": "Codex",
+    "area": "mcp",
+    "requires": [
+      15
+    ],
+    "deliverable": "Expose shared operations over stdio with typed errors",
+    "test": "Protocol replay matches CLI outcomes and cancellation preserves state"
+  },
+  {
+    "id": 17,
+    "phase": "Codex",
+    "area": "installer",
+    "requires": [
+      16
+    ],
+    "deliverable": "Add reversible Codex integration, skills and supported hooks",
+    "test": "Disposable profile plans from one prompt and resumes with hooks disabled"
+  },
+  {
+    "id": 18,
+    "phase": "Codex",
+    "area": "self-host",
+    "requires": [
+      17
+    ],
+    "deliverable": "Import this backlog and reconcile actual progress",
+    "test": "No duplicate IDs or unsupported completion claims after two imports"
+  },
+  {
+    "id": 19,
+    "phase": "Scale",
+    "area": "analysis",
+    "requires": [
+      14
+    ],
+    "deliverable": "Index code and enforce architectural constraints",
+    "test": "Changed definitions invalidate affected excerpts and forbidden imports fail"
+  },
+  {
+    "id": 20,
+    "phase": "Scale",
+    "area": "encoding",
+    "requires": [
+      16,
+      19
+    ],
+    "deliverable": "Implement adaptive serialization, caching and session deltas",
+    "test": "Round trips preserve content and stale acknowledgments force full context"
+  },
+  {
+    "id": 21,
+    "phase": "Scale",
+    "area": "simulation",
+    "requires": [
+      9,
+      11
+    ],
+    "deliverable": "Add scheduling profiles, simulations and model recommendations",
+    "test": "Dry simulation leaves repository unchanged and flags infeasible tasks"
+  },
+  {
+    "id": 22,
+    "phase": "Scale",
+    "area": "parallel",
+    "requires": [
+      13,
+      21
+    ],
+    "deliverable": "Add compatible batching and isolated worktree execution",
+    "test": "Conflicting writers serialize and merged outputs are reverified"
+  },
+  {
+    "id": 23,
+    "phase": "Migration",
+    "area": "import",
+    "requires": [
+      8,
+      11
+    ],
+    "deliverable": "Build staged import, provenance, three-way reconciliation and undo",
+    "test": "Malicious imports run nothing and interrupted import publishes nothing"
+  },
+  {
+    "id": 24,
+    "phase": "Migration",
+    "area": "adapters",
+    "requires": [
+      23
+    ],
+    "deliverable": "Implement fixture-backed known adapters and generic mappings",
+    "test": "Every advertised version passes original, repeat and changed-source fixtures"
+  },
+  {
+    "id": 25,
+    "phase": "Clients",
+    "area": "hosts",
+    "requires": [
+      17
+    ],
+    "deliverable": "Implement Claude Code, Copilot CLI, VS Code and OpenCode adapters",
+    "test": "Each advertised host passes install, resume and uninstall in a clean profile"
+  },
+  {
+    "id": 26,
+    "phase": "Release",
+    "area": "evaluation",
+    "requires": [
+      18,
+      20,
+      22,
+      24,
+      25
+    ],
+    "deliverable": "Run benchmark matrix and calibrate effort and model routing",
+    "test": "Publish raw methodology, coverage, failures and measured costs"
+  },
+  {
+    "id": 27,
+    "phase": "Release",
+    "area": "distribution",
+    "requires": [
+      26
+    ],
+    "deliverable": "Exercise platform CI, schema upgrades, restore and release packaging",
+    "test": "Clean install, upgrade failure rollback and checksum verification pass"
+  },
+  {
+    "id": 28,
+    "phase": "Release",
+    "area": "public",
+    "requires": [
+      27
+    ],
+    "deliverable": "Prepare public documentation, security policy and release review",
+    "test": "License and owner confirmed, history screened, release gates evidenced"
+  }
+]

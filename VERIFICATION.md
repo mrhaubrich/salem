@@ -1,0 +1,6 @@
+# Release gates
+Use trusted versioned checks with arguments, allowed cwd, timeout, output cap, expected result and named evidence. Capture check digest, input closure, environment signature, exit status, sanitized bounded diagnostics and artifacts by digest. A passing command without required assertions is insufficient. Deny cache reuse when dependencies are incomplete, results depend on external state or a check is nondeterministic. Record manual acceptance explicitly where automation is insufficient.
+
+Run unit, property, integration and fault-injection suites. Include cold clone resume, concurrent claims, stale leases, cycle creation, invalid signatures, failing parent integration, dirty trees, symlink escape, prompt injection, oversized inputs, changed acceptance tests, toolchain mismatch and interrupted schema upgrade. Keep fixtures synthetic. Run offline by default.
+
+Before public release verify owner, license and name, dependency licenses, vulnerability review, redaction, reporting policy, contributor guide, changelog, platform matrix, signed or attested release artifacts with checksums, reproducible installation and uninstall, backup/restore and upgrade rollback. Document unsupported clients and limitations. Fail release if a required gate lacks evidence.

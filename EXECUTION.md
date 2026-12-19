@@ -1,0 +1,6 @@
+# Execution
+Draft → ready → claimed → running → verifying → verified. Interrupted work enters reconciliation. Stale, failed and blocked are distinct. Parent completion requires verified descendants and its own applicable checks. A lease binds worktree, task, revision and attempt. A stale lease cannot mutate state. Reclaim only after reconciling prior effects.
+
+next first recovers interrupted operations, otherwise claims the best eligible leaf and returns context. checkpoint records completed step IDs, code digest, remaining actions and evidence. complete runs trusted checks against an immutable input snapshot, compares current inputs again, then persists evidence and transition. Requesting another task is opt-in within the same call. A duplicate request returns its previous result without claiming a second task. block stores cause, minimal reproducer and required decision. Continue unrelated eligible work.
+
+Classify failures by contract, environment, implementation, context or transient infrastructure. Normalize diagnostics while preserving semantics. After two equivalent failures on unchanged inputs stop automatic retries and request a changed strategy or targeted replanning. Never amend acceptance criteria to pass. Log relevant failures for future executors.
