@@ -96,7 +96,6 @@ print('external migration, preservation and conflict handling passed')
 with tempfile.TemporaryDirectory() as d:
     root=Path(d)/'project'
     root.mkdir()
-    def git(*args):return subprocess.check_output(['git',*args],cwd=root,text=True)
     git('init','-q','-b','main')
     git('-c','user.name=example','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','base')
     assert run('hook',hook_event_name='SessionStart')=={}
@@ -214,3 +213,29 @@ with tempfile.TemporaryDirectory() as d:
     run('handoff',True,**(args|dict(revision=3)))
     assert git('rev-parse',a['reference'])==b['commit']
 print('prefix replay, scoped deletion, stale and divergent handoff checks passed')
+
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)
+    git('init','-q','-b','main')
+    git('config','user.name','Test')
+    git('config','user.email','test@example.invalid')
+    git('commit','--allow-empty','-qm','base')
+    (root/'out.txt').write_text('done')
+    steps=[f'apply {n}' for n in range(255)]
+    run('plan',revision=0,tasks=[task('A',files=['out.txt'],steps=steps)])
+    run('next',revision=1)
+    for n in range(1,256):
+        run('checkpoint',revision=n+1,step=n,note=f'done {n}')
+    trace=root/'trace'
+    from unittest.mock import patch
+    with patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+        snap=run('handoff',revision=257,files=['out.txt'])
+    starts=[row['argv'] for row in map(json.loads,trace.read_text().splitlines())
+            if row['event']=='start' and row['argv'][1:3]==['add','--']]
+    assert [len(a)-3 for a in starts if a[3].startswith('.salem/events/')]==[256,1]
+    assert len(git('ls-tree','-r',snap['commit'],'.salem/events').splitlines())==257
+    clone=root/'clone'
+    git('clone','-q','--branch','salem/default','.',str(clone))
+    root=clone
+    assert run('status')['active']['step']==255
+print('257 events staged in two batches and resumed from clone')

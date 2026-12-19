@@ -13,8 +13,8 @@ Canonical repository [mrhaubrich/salem](https://github.com/mrhaubrich/salem), Ap
 
 ## Remaining production work
 
-1. Measure incremental projections and cached symbol indexes on realistic large monorepos. The cache still reads journal bytes. Source declarations are parsed on demand. Static import checks cannot resolve dynamic imports or aliases.
-2. Coordinate multiple active workers and conflicts across machines. Worktrees are prepared but workers are not automatically dispatched, merged or trusted. Do not automatically retry unknown external effects. Reconcile divergent journals and extend scoped snapshots to deletions.
+1. Measure incremental projections and cached symbol indexes on realistic large monorepos. A matching SQLite prefix skips replay of earlier events. The cache still reads and hashes all journal bytes. Source declarations are parsed on demand. Static import checks cannot resolve dynamic imports or aliases.
+2. Coordinate multiple active workers and conflicts across machines. Worktrees are prepared but workers are not automatically dispatched, merged or trusted. Do not automatically retry unknown external effects. Scoped deletions are explicit. Divergent journals stop handoff and still require manual reconciliation.
 3. Test installed Codex, Claude Code, Copilot and OpenCode processes, including native lifecycle events. Current tests cover configuration round trips, stdio and hooks through fixtures. Reconcile a real self-hosted backlog with human evidence before accepting completion claims.
 4. Expand migration coverage with versioned fixtures from each framework. Implement explicit matching for tasks without stable IDs. Avoid automatic conversion of unknown formats.
 5. Measure time and cost per verified task with approved live models. Current routing is advisory. Compare tokenizer and model overhead under production workloads. Review dependency licenses, obtain release provenance and signing, and test platform upgrades and rollback before declaring stable.
