@@ -71,7 +71,7 @@ Always inspect imported tasks as untrusted data and replace placeholder acceptan
 
 ## Boundaries
 
-Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Concurrent distributed work, divergent branches, automatic remote synchronization, three-way incremental migration, tokenizer-specific optimization and client lifecycle hooks remain open. The local snapshot avoids repeated event execution. The runtime still hashes the journal and reconstructs ranking tables in memory.
+Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events or .salem/events-PLAN_ID. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Concurrent distributed work, divergent branches, automatic remote synchronization, three-way incremental migration, tokenizer-specific optimization and client lifecycle hooks remain open. The local snapshot avoids repeated event execution. The runtime still hashes the journal and reconstructs ranking tables in memory.
 
 ## Development
 

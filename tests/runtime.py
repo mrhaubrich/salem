@@ -154,3 +154,18 @@ with tempfile.TemporaryDirectory() as d:
     run('plan',plan_id='legacy',revision=2,tasks=[task('new')])
     assert run('status',plan_id='legacy')['ready']==['new']
 print('discovery, digest-checked import, rollback and reuse passed')
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d)
+    (root/'.salem').mkdir()
+    (root/'.salem/config.toml').write_text('policy = "adaptive"\n')
+    tasks=[task('a'), task('b','later',importance=5), task('c','later',requires=['b'])]
+    assert run('plan',revision=0,tasks=tasks)['ready']==['b','a']
+    assert run('simulate')['ranking'][0]['path_effort']==2
+    run('next',revision=1,worker='first')
+    run('takeover',revision=2,worker='second',note='first worker offline')
+    run('checkpoint',True,revision=3,step=1,note='late',worker='first')
+    shutil.rmtree(root/'.salem/cache')
+    (root/'.salem/config.toml').write_text('policy = "strict"\n')
+    state=run('status')
+    assert state['policy']=='adaptive' and state['worker']=='second'
+print('adaptive cross-phase ranking, worker takeover and policy replay passed')

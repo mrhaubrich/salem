@@ -98,15 +98,20 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         return crate::import::preview(base, args);
     }
     let imported;
-    let (op,args)=if op=="import" {
-        let preview=crate::import::preview(base,args)?;
-        ensure!(args["digest"]==preview["digest"],"source differs from reviewed preview");
-        let digest=preview["digest"].as_str().unwrap();
-        imported=json!({"revision":args["revision"],"plan_id":args.get("plan_id").and_then(Value::as_str).unwrap_or("default"),
+    let (op, args) = if op == "import" {
+        let preview = crate::import::preview(base, args)?;
+        ensure!(
+            args["digest"] == preview["digest"],
+            "source differs from reviewed preview"
+        );
+        let digest = preview["digest"].as_str().unwrap();
+        imported = json!({"revision":args["revision"],"plan_id":args.get("plan_id").and_then(Value::as_str).unwrap_or("default"),
             "operation_id":format!("import-{}-{digest}",args["revision"]),
             "import_digest":digest,"tasks":preview["tasks"]});
-        ("plan",&imported)
-    }else{(op,args)};
+        ("plan", &imported)
+    } else {
+        (op, args)
+    };
     let path = base.join(".salem");
     let root = path.as_path();
     let id = args

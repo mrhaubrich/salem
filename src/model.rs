@@ -55,7 +55,7 @@ fn unit_effort() -> u32 {
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
     evidence: BTreeMap<String, Value>,
-    imported:Option<(usize,String)>,
+    imported: Option<(usize, String)>,
     policy: String,
     phases: Vec<String>,
     age: BTreeMap<String, u64>,
@@ -380,13 +380,23 @@ impl State {
             }
             "plan" => {
                 self.plan(v)?;
-                self.imported=v["import_digest"].as_str().map(|s|(self.revision+1,s.to_owned()));
+                self.imported = v["import_digest"]
+                    .as_str()
+                    .map(|s| (self.revision + 1, s.to_owned()));
             }
-            "rollback"=>{
-                let digest=nonempty(v,"digest")?;
-                ensure!(self.imported.as_ref()==Some(&(self.revision,digest)),"only an unchanged import can be rolled back");
-                let fresh=Self{revision:self.revision,digest:self.digest.clone(),requests:std::mem::take(&mut self.requests),..Self::default()};
-                *self=fresh;
+            "rollback" => {
+                let digest = nonempty(v, "digest")?;
+                ensure!(
+                    self.imported.as_ref() == Some(&(self.revision, digest)),
+                    "only an unchanged import can be rolled back"
+                );
+                let fresh = Self {
+                    revision: self.revision,
+                    digest: self.digest.clone(),
+                    requests: std::mem::take(&mut self.requests),
+                    ..Self::default()
+                };
+                *self = fresh;
             }
             "invalidate" => {
                 let note = nonempty(v, "note")?;

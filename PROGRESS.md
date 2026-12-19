@@ -1,22 +1,22 @@
-# Handoff
+# Salem engineering handoff
 
-Public destination [mrhaubrich/salem](https://github.com/mrhaubrich/salem), Apache-2.0.
-The first source snapshot reached main. Local and remote Git histories have different commit IDs.
-Use GitHub main as the base for further collaboration.
+Canonical repository [mrhaubrich/salem](https://github.com/mrhaubrich/salem), Apache-2.0. Work from GitHub main. Local scratch commit IDs are different. The numbered roadmap describes production targets. Passing alpha tests do not mark an entire roadmap task complete.
 
-## Evidence
+## Implemented and covered by the Linux pipeline
 
-- The SQLite ordering query passed 279 differential cases including the 28-task backlog.
-- Linux CI run 3 passed compilation, Clippy, Rust unit tests and all Python suites. Its formatting diff was applied for the following run. No release is certified.
-- Run the README test sequence. Keep Cargo.lock after the first successful resolution. Check the exact revision on GitHub Actions before claiming results.
+- T1–5. Rust CLI, pinned dependencies, read-only discovery, event integrity, operation IDs, optimistic revisions, file locks, hash-checked disposable SQLite snapshots and journal replay.
+- T6–10. Hierarchy, symbols, requirements and decision references, milestones, phase policies, critical-path effort estimates, ranked choices, worker labels, affected-task invalidation, full-contract replacement and effort totals.
+- T11–13. Manual or workspace-bound checks, last-check evidence, input audit, explicit local Git checkpoint branches and clean-clone tests.
+- T14–18. Bounded context, compact MCP replies, reversible skill installation, public backlog preview and self-import smoke checks.
+- T20–27. Paginated status with compact JSON or tabular TOON, simulation, Markdown and backlog migration, guarded rollback, five client profile fixtures, byte measurements and Linux packaging.
 
-## Remaining work by roadmap area
+## Remaining production gates
 
-1. T1–5. Verify compilation, add duplicate-key rejection, journal schema upgrades, persisted incremental SQLite indexing and recovery from an incomplete initialization.
-2. T6–10. Add milestones and phase gate policies, richer requirement coverage, replacement contracts, deterministic scheduling explanations, worker leases and cross-client conflict handling.
-3. T11–13. Implement trusted independent checks, effect reconciliation and authorized scoped Git handoff. Manual verification is still required.
-4. T14–18. Finish bounded token compilation, lifecycle hooks, protocol negotiation and real Codex profile tests. Use migrate to preview backlog.json before reconciling against evidence.
-5. T19–25. Implement language-aware indexing, adaptive serialization and scheduling profiles, parallel isolation, incremental source adapters and client-specific tests.
-6. T26–28. Collect end-to-end measurements, verify packaging, dependencies and public release gates.
+1. T3–5. Reject duplicate JSON keys, version journal upgrades, handle divergent histories, and measure incremental SQLite projections beyond the current snapshot cache. Do not skip corruption checks.
+2. T6–10. Validate requirement and decision definitions against a registry. Preserve edits through explicit change sets. Add expiring worker leases, multi-agent isolation and starvation/load tests.
+3. T11–13. Reconcile interrupted external side effects, diagnose repeated failures and bind evidence to full toolchain and environment inputs. Support remote-confirmed handoff and safe rebasing of multiple snapshots. Scope today covers existing files only.
+4. T14–19. Add symbol-aware context selection, architecture enforcement, native lifecycle hooks, protocol negotiation, live client tests and a real self-hosted backlog reconciled with evidence.
+5. T20–25. Benchmark real tokenizer costs, session deltas, parallel resource conflicts, source-specific adapters, version checks and three-way imports. A checkbox import is not a full migration of a planning framework.
+6. T26–28. Benchmark cost per verified task across models, test OS portability, review third-party licenses and security, sign artifacts, test update and rollback across versions, then decide release readiness. No stable release yet.
 
-Preserve existing alpha journals, avoid claiming benchmark figures for unmeasured paths, and never mark an imported checkbox verified automatically.
+Use the successful Check job for the exact commit as evidence. Keep Cargo.lock committed. Preserve prior journals and test new features in disposable profiles and Git repositories.

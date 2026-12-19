@@ -30,20 +30,46 @@ struct Row {
     test: String,
 }
 
-fn sources(base:&Path)->Vec<String>{
-    let mut found:Vec<String>=FILES.iter().filter(|name|base.join(**name).symlink_metadata().is_ok_and(|m|m.is_file())).map(|s|s.to_string()).collect();
-    let safe_dir=|path:&Path|path.symlink_metadata().is_ok_and(|m|m.is_dir());
-    if safe_dir(&base.join(".planning")) && base.join(".planning/ROADMAP.md").symlink_metadata().is_ok_and(|m|m.is_file()){
+fn sources(base: &Path) -> Vec<String> {
+    let mut found: Vec<String> = FILES
+        .iter()
+        .filter(|name| {
+            base.join(**name)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        })
+        .map(|s| s.to_string())
+        .collect();
+    let safe_dir = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_dir());
+    if safe_dir(&base.join(".planning"))
+        && base
+            .join(".planning/ROADMAP.md")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    {
         found.push(".planning/ROADMAP.md".into());
     }
-    for prefix in ["specs","openspec/changes"] {
-        if !prefix.split('/').scan(base.to_path_buf(),|dir,s|{dir.push(s);Some(safe_dir(dir))}).all(|v|v) {continue;}
-        if let Ok(dirs)=base.join(prefix).read_dir(){
-            for item in dirs.flatten(){
-                if !safe_dir(&item.path()){continue;}
-                let path=item.path().join("tasks.md");
-                if path.symlink_metadata().is_ok_and(|m|m.is_file()){
-                    if let Some(s)=path.strip_prefix(base).ok().and_then(|p|p.to_str()){found.push(s.to_string());}
+    for prefix in ["specs", "openspec/changes"] {
+        if !prefix
+            .split('/')
+            .scan(base.to_path_buf(), |dir, s| {
+                dir.push(s);
+                Some(safe_dir(dir))
+            })
+            .all(|v| v)
+        {
+            continue;
+        }
+        if let Ok(dirs) = base.join(prefix).read_dir() {
+            for item in dirs.flatten() {
+                if !safe_dir(&item.path()) {
+                    continue;
+                }
+                let path = item.path().join("tasks.md");
+                if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                    if let Some(s) = path.strip_prefix(base).ok().and_then(|p| p.to_str()) {
+                        found.push(s.to_string());
+                    }
                 }
             }
         }
@@ -53,7 +79,7 @@ fn sources(base:&Path)->Vec<String>{
 }
 
 pub fn detect(base: &Path) -> Value {
-    let sources=sources(base);
+    let sources = sources(base);
     let candidates: Vec<_> = DIRS
         .iter()
         .filter(|s| base.join(**s).symlink_metadata().is_ok_and(|m| m.is_dir()))
@@ -63,7 +89,10 @@ pub fn detect(base: &Path) -> Value {
 
 pub fn preview(base: &Path, args: &Value) -> Result<Value> {
     let source = args["source"].as_str().context("source required")?;
-    ensure!(sources(base).iter().any(|s|s==source), "unsupported source");
+    ensure!(
+        sources(base).iter().any(|s| s == source),
+        "unsupported source"
+    );
     let path = base.join(source);
     let meta = path.symlink_metadata()?;
     ensure!(
