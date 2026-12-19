@@ -12,7 +12,9 @@ jobs:
           persist-credentials: false
       - run: python3 tests/repository.py
       - run: cargo generate-lockfile
+        # Capture dependency resolution for the first lockfile review.
         if: hashFiles('Cargo.lock') == ''
+      - run: sed "s/^/LOCKFILE /" Cargo.lock
       - run: cargo build --locked
       - run: cargo test --locked
       - run: python3 tests/sql.py
