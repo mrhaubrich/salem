@@ -15,7 +15,7 @@ fn hash(v: &Value) -> String {
     blake3::hash(v.to_string().as_bytes()).to_hex().to_string()
 }
 
-fn load(dir: &Path) -> Result<State> {
+fn load(dir:&Path,cache:&Path)->Result<(State,blake3::Hasher)> {
     let mut state = State::default();
     let mut paths = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -25,14 +25,28 @@ fn load(dir: &Path) -> Result<State> {
         }
     }
     paths.sort();
-    for path in paths {
+    let mut fingerprint=blake3::Hasher::new();
+    fingerprint.update(b"salem/cache/1");
+    let mut records=Vec::new();
+    for (index,path) in paths.into_iter().enumerate() {
+        ensure!(path==dir.join(format!("{:08}.json",index+1)) && path.symlink_metadata()?.is_file(),"invalid journal path");
+        let bytes=fs::read(&path)?;
+        fingerprint.update(blake3::hash(&bytes).as_bytes());
+        records.push((path,bytes));
+    }
+    if cache.parent().unwrap().symlink_metadata().is_ok_and(|m|m.is_dir()){
+        if let Ok(hit)=crate::cache::load(cache,fingerprint.finalize().to_hex().as_str()){
+            if hit.revision==records.len(){return Ok((hit,fingerprint));}
+        }
+    }
+    for (path,bytes) in records {
         let n = state.revision + 1;
         ensure!(
             path == dir.join(format!("{n:08}.json")),
             "gap or conflict in journal"
         );
         ensure!(fs::symlink_metadata(&path)?.is_file(), "unsafe event");
-        let v: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let v: Value = serde_json::from_slice(&bytes)?;
         let body = &v["body"];
         let digest = hash(body);
         ensure!(
@@ -43,13 +57,15 @@ fn load(dir: &Path) -> Result<State> {
         ensure!(state.revision == n, "duplicate event");
         state.digest = digest;
     }
-    Ok(state)
+    Ok((state,fingerprint))
 }
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
     if op == "validate" {
         let mut preview = State::default();
-        preview.apply("plan", &json!({"revision":0,"tasks":args["tasks"]}))?;
+        let mut proposal=args.clone();
+        proposal["revision"]=json!(0);
+        preview.apply("plan",&proposal)?;
         return preview.summary();
     }
     let read_only = matches!(op, "status" | "context" | "impact" | "simulate");
@@ -68,7 +84,20 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     }
     let path = base.join(".salem");
     let root = path.as_path();
-    let dir = root.join("events");
+    let id=args.get("plan_id").map(|x|x.as_str().unwrap_or("")).unwrap_or("default");
+    ensure!(!id.is_empty() && id.len()<=80 && id.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_".contains(&b)),"invalid plan_id");
+    let cache=root.join("cache").join(format!("{id}.sqlite3"));
+    let dir=if id=="default"{root.join("events")}else{root.join(format!("events-{id}"))};
+    let mut input=args.clone();
+    if op=="plan" && input.get("policy").is_none(){
+        let config=root.join("config.toml");
+        if let Ok(meta)=config.symlink_metadata(){
+            ensure!(meta.is_file(),"invalid project config");
+            let settings:toml::Value=toml::from_str(&fs::read_to_string(config)?)?;
+            if let Some(policy)=settings.get("policy"){input["policy"]=json!(policy.as_str().ok_or_else(||anyhow::anyhow!("expected policy string"))?);}
+        }
+    }
+    let args=&input;
     if !root.try_exists()? {
         ensure!(fs::symlink_metadata(root).is_err(), "unsafe root");
         if op == "status" {
@@ -79,17 +108,21 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         fs::create_dir(root)?;
     }
     check_dir(root)?;
-    if op == "plan" && !dir.try_exists()? {
-        fs::create_dir(&dir)?;
-    }
-    check_dir(&dir)?;
+
     let lock = File::open(root)?;
     if read_only {
         fs2::FileExt::lock_shared(&lock)?;
-        return load(&dir)?.inspect(op, args);
+        if !dir.try_exists()? && op=="status"{return State::default().summary();}
+        check_dir(&dir)?;
+        return load(&dir,&cache)?.0.inspect(op, args);
     }
     fs2::FileExt::lock_exclusive(&lock)?;
-    let mut state = load(&dir)?;
+    if op=="plan" && !dir.try_exists()?{
+        State::default().apply(op,args)?;
+        fs::create_dir(&dir)?;
+    }
+    check_dir(&dir)?;
+    let (mut state,mut fingerprint)=load(&dir,&cache)?;
     let before = state.revision;
     state.apply(op, args)?;
     let result = state.summary()?;
@@ -99,12 +132,18 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         let path = dir.join(format!("{:08}.json", state.revision));
         let tmp = dir.join(format!(".{}.tmp", std::process::id()));
         let mut out = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        writeln!(out, "{event}")?;
+        let bytes=format!("{event}\n");
+        out.write_all(bytes.as_bytes())?;
+        fingerprint.update(blake3::hash(bytes.as_bytes()).as_bytes());
+        state.digest=hash(&body);
         out.sync_all()?;
         fs::hard_link(&tmp, path)?;
         fs::remove_file(tmp)?;
         File::open(&dir)?.sync_all()?;
         lock.sync_all()?;
+    }
+    if let Err(error)=crate::cache::save(&cache,fingerprint.finalize().to_hex().as_str(),&state){
+        eprintln!("cache skipped: {error}");
     }
     Ok(result)
 }

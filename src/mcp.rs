@@ -12,6 +12,7 @@ fn tools() -> Vec<Value> {
         ("impact","List affected IDs without changing state",vec!["id"]),
         ("simulate","Preview a topological order",vec![]),
         ("validate","Check tasks without writing",vec!["tasks"]),
+        ("revise","Replace contracts and invalidate affected work",vec!["revision","tasks"]),
         ("plan","Create a plan from task contracts",vec!["revision","tasks"]),
         ("next","Resume active task or select highest importance ready task",vec!["revision"]),
         ("checkpoint","Record next completed step (starts at 1)",vec!["revision","step","note"]),
@@ -32,14 +33,18 @@ fn tools() -> Vec<Value> {
                 _=>json!({"type":"string"}),
             };
         }
+        props["plan_id"]=json!({"type":"string"});
+        if matches!(name,"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
         if required.contains(&"revision") { props["operation_id"]=json!({"type":"string"}); }
         if name=="context" { props["budget_bytes"]=json!({"type":"integer","minimum":1}); }
         if required.contains(&"tasks") {
+            props["policy"]=json!({"type":"string","enum":["global","strict","adaptive"]});
             let task=&mut props["tasks"]["items"]["properties"];
             task["origin"]=json!({"type":"object"});
             task["parent"]=json!({"type":"string"});
             task["effort"]=json!({"type":"integer","minimum":1});
-            for field in ["provides","uses","constraints","files"] {
+            for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
+            for field in ["provides","uses","constraints","files","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
         }

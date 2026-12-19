@@ -1,3 +1,4 @@
+mod cache;
 mod import;
 mod install;
 mod mcp;
@@ -10,14 +11,14 @@ use serde_json::{json, Value};
 fn main() -> Result<()> {
     let op = std::env::args().nth(1).unwrap_or_default();
     match op.as_str(){
-        ""|"help"|"--help"|"-h"=>println!("salem install-skill DIR | remove-skill DIR | status | detect | migrate | simulate | context | impact | invalidate | validate | mcp | plan | next | checkpoint | complete | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem install-skill DIR | remove-skill DIR | status | detect | migrate | simulate | context | impact | invalidate | validate | revise | takeover | mcp | plan | next | checkpoint | complete | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
         }
         "mcp"=>mcp::serve()?,
         _=>{
-            let args:Value=if matches!(op.as_str(),"status"|"simulate"|"detect"){json!({})}else{serde_json::from_reader(std::io::stdin())?};
+            let args:Value=if matches!(op.as_str(),"status"|"simulate"|"detect") && std::env::args().nth(2).as_deref()!=Some("--json"){json!({})}else{serde_json::from_reader(std::io::stdin())?};
             println!("{}",store::run(&op,&args)?);
         }
     }

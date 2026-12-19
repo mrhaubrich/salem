@@ -11,14 +11,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tests/repository.py
-      - run: cargo generate-lockfile
-        # Capture dependency resolution for the first lockfile review.
-        if: hashFiles('Cargo.lock') == ''
-      - run: sed "s/^/LOCKFILE /" Cargo.lock
       - run: cargo build --locked
       - run: cargo test --locked
       - run: python3 tests/sql.py
       - run: python3 tests/acceptance.py
       - run: python3 tests/features.py
+      - run: python3 tests/runtime.py
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo fmt --check
