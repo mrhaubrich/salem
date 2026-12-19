@@ -107,7 +107,8 @@ pub fn create(base: &Path, dir: &Path, id: &str, args: &Value, state: &State) ->
                     .all(|part| matches!(part, std::path::Component::Normal(_)))
                     && !path.starts_with(".git")
                     && !path.starts_with(".salem")
-                    && base.join(path)
+                    && base
+                        .join(path)
                         .symlink_metadata()
                         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
                 "delete requires a missing relative file"
