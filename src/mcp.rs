@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("queue","Page task IDs and status",vec![]),
         ("status","Inspect the current plan",vec![]),
         ("audit","Inspect stale verification inputs",vec![]),
         ("detect","List planning source candidates",vec![]),
@@ -33,6 +34,11 @@ fn tools() -> Vec<Value> {
                     "difficulty":{"type":"integer","minimum":1,"maximum":5}}}}),
                 _=>json!({"type":"string"}),
             };
+        }
+        if name=="queue" {
+            props["offset"]=json!({"type":"integer","minimum":0});
+            props["limit"]=json!({"type":"integer","minimum":1,"maximum":200});
+            props["format"]=json!({"type":"string","enum":["auto","json","toon"]});
         }
         props["plan_id"]=json!({"type":"string"});
         if matches!(name,"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
@@ -67,7 +73,17 @@ fn reply(req: &Value) -> Value {
             let res = store::run(p["name"].as_str().unwrap_or(""), &p["arguments"]);
             let failed = res.is_err();
             let text = match res {
-                Ok(v) => v.to_string(),
+                Ok(mut v) => {
+                    if matches!(p["name"].as_str(),Some("next"|"checkpoint"|"block"|"complete")) {
+                        v["ready_count"]=json!(v["ready"].as_array().map_or(0,Vec::len));
+                        for key in ["states","ready","milestones"] {v.as_object_mut().unwrap().remove(key);}
+                        if p["name"]=="checkpoint" {
+                            v["step"]=v["active"]["step"].clone();
+                            v.as_object_mut().unwrap().remove("active");
+                        }
+                    }
+                    v.to_string()
+                },
                 Err(e) => e.to_string(),
             };
             json!({"isError":failed,"content":[{"type":"text","text":text}]})

@@ -1,5 +1,6 @@
-mod handoff;
+mod client;
 mod cache;
+mod handoff;
 mod import;
 mod install;
 mod mcp;
@@ -12,10 +13,15 @@ use serde_json::{json, Value};
 fn main() -> Result<()> {
     let op = std::env::args().nth(1).unwrap_or_default();
     match op.as_str(){
-        ""|"help"|"--help"|"-h"=>println!("salem install-skill DIR | remove-skill DIR | status | detect | migrate | simulate | context | impact | invalidate | validate | revise | takeover | mcp | plan | next | checkpoint | complete | check | handoff | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem install-skill DIR | remove-skill DIR | status | detect | migrate | queue | simulate | context | impact | invalidate | validate | revise | takeover | mcp | plan | next | checkpoint | complete | check | handoff | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
+        }
+        "client"=>{
+            let args:Vec<_>=std::env::args().skip(2).collect();
+            anyhow::ensure!(args.len()==3,"salem client NAME preview|install|remove ABSOLUTE_PATH");
+            println!("{}",client::configure(&args[0],&args[1],std::path::Path::new(&args[2]))?);
         }
         "mcp"=>mcp::serve()?,
         _=>{

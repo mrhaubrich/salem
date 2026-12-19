@@ -95,3 +95,39 @@ with tempfile.TemporaryDirectory() as d:
     assert (clone/'file.txt').read_text()=='unfinished'
     assert not (clone/'.salem/cache').exists() or not git('ls-files','.salem/cache')
 print('clean Git handoff passed')
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d)
+    for client in ['codex','claude','copilot','vscode','opencode']:
+        config=root/client
+        original='other = "KEEP_PRIVATE"\n' if client=='codex' else '{"other":"KEEP_PRIVATE"}'
+        config.write_text(original)
+        def configure(action,fail=False):
+            p=subprocess.run([exe,'client',client,action,config],env=dict(os.environ,HOME=str(root)),capture_output=True,text=True)
+            assert (p.returncode!=0)==fail,p.stderr
+            assert 'KEEP_PRIVATE' not in p.stdout
+        configure('preview')
+        assert config.read_text()==original
+        configure('install')
+        updated=config.read_text()
+        assert 'salem' in updated and 'KEEP_PRIVATE' in updated
+        configure('install',True)
+        config.write_text('manual edit')
+        configure('remove',True)
+        assert config.read_text()=='manual edit'
+        config.write_text(updated)
+        configure('remove')
+        assert config.read_text()==original
+print('five client profile fixtures passed')
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d)
+    run('plan',revision=0,tasks=[task('t'+str(i)) for i in range(120)])
+    first=run('queue',limit=10)
+    assert first['format']=='toon' and first['rows'].startswith('tasks[10]{id,state,importance,difficulty}:')
+    assert first['next_offset']==10
+    assert len(run('queue',offset=110,limit=20,format='json')['rows'])==10
+    run('queue',True,limit=201)
+    req={'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'next','arguments':{'revision':1}}}
+    res=subprocess.check_output([exe,'mcp'],input=json.dumps(req)+'\n',text=True,cwd=root)
+    compact=json.loads(json.loads(res)['result']['content'][0]['text'])
+    assert 'states' not in compact and compact['ready_count']==119 and compact['active']['id']=='t0'
+print('paged queue and compact MCP delivery passed')

@@ -253,8 +253,31 @@ impl State {
         Ok(data)
     }
 
+    fn queue(&self,args:&Value)->Result<Value>{
+        let limit=args["limit"].as_u64().unwrap_or(20);
+        ensure!((1..=200).contains(&limit),"limit outside 1..200");
+        let start=usize::try_from(args["offset"].as_u64().unwrap_or(0))?;
+        let mut rows=Vec::new();
+        let mut lines=Vec::new();
+        for t in self.tasks.values().skip(start).take(limit as usize) {
+            let status=&self.status[&t.id];
+            rows.push(json!({"id":t.id,"state":status,"importance":t.importance,"difficulty":t.difficulty}));
+            let id=if matches!(t.id.as_str(),"null"|"true"|"false") || !t.id.starts_with(|c:char|c.is_ascii_alphabetic()) {serde_json::to_string(&t.id)?}else{t.id.clone()};
+            lines.push(format!("  {id},{status},{},{}",t.importance,t.difficulty));
+        }
+        let end=start.saturating_add(rows.len());
+        let mut toon=format!("tasks[{}]{{id,state,importance,difficulty}}:",rows.len());
+        for line in lines {toon.push('\n');toon.push_str(&line);}
+        let encoding=args["format"].as_str().unwrap_or("auto");
+        ensure!(matches!(encoding,"json"|"toon"|"auto"),"unknown encoding");
+        let compact=encoding=="toon" || (encoding=="auto" && serde_json::to_vec(&toon)?.len()<serde_json::to_vec(&rows)?.len());
+        let (format,data)=if compact {("toon",json!(toon))}else{("json",json!(rows))};
+        Ok(json!({"format":format,"rows":data,"total":self.tasks.len(),"next_offset":(end<self.tasks.len()).then_some(end)}))
+    }
+
     pub fn inspect(&self, op: &str, args: &Value) -> Result<Value> {
         let mut data = match op {
+            "queue"=>self.queue(args)?,
             "context" => self.context(&nonempty(args, "id")?)?,
             "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
             "simulate" => {

@@ -80,7 +80,7 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(op, "audit" | "status" | "context" | "impact" | "simulate");
+    let read_only = matches!(op, "audit" | "queue" | "status" | "context" | "impact" | "simulate");
     let cwd = std::env::current_dir()?;
     let base = cwd
         .ancestors()
@@ -160,7 +160,9 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
-    if op=="handoff" {return crate::handoff::create(base,&dir,id,args,&state);}
+    if op == "handoff" {
+        return crate::handoff::create(base, &dir, id, args, &state);
+    }
     if op == "next" {
         ensure!(
             state.audit(base)?["stale"] == json!([]),
