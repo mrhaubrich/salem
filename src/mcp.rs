@@ -74,16 +74,21 @@ fn reply(req: &Value) -> Value {
             let failed = res.is_err();
             let text = match res {
                 Ok(mut v) => {
-                    if matches!(p["name"].as_str(),Some("next"|"checkpoint"|"block"|"complete")) {
-                        v["ready_count"]=json!(v["ready"].as_array().map_or(0,Vec::len));
-                        for key in ["states","ready","milestones"] {v.as_object_mut().unwrap().remove(key);}
-                        if p["name"]=="checkpoint" {
-                            v["step"]=v["active"]["step"].clone();
+                    if matches!(
+                        p["name"].as_str(),
+                        Some("next" | "checkpoint" | "block" | "complete")
+                    ) {
+                        v["ready_count"] = json!(v["ready"].as_array().map_or(0, Vec::len));
+                        for key in ["states", "ready", "milestones"] {
+                            v.as_object_mut().unwrap().remove(key);
+                        }
+                        if p["name"] == "checkpoint" {
+                            v["step"] = v["active"]["step"].clone();
                             v.as_object_mut().unwrap().remove("active");
                         }
                     }
                     v.to_string()
-                },
+                }
                 Err(e) => e.to_string(),
             };
             json!({"isError":failed,"content":[{"type":"text","text":text}]})

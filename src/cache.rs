@@ -30,6 +30,11 @@ pub fn save(path: &Path, key: &str, state: &State) -> Result<()> {
     if let Ok(meta) = path.symlink_metadata() {
         ensure!(meta.is_file(), "unsafe cache");
     }
+    let ignore=parent.join(".gitignore");
+    if !ignore.try_exists()?{
+        use std::io::Write;
+        std::fs::OpenOptions::new().write(true).create_new(true).open(ignore)?.write_all(b"*\n")?;
+    }
     let bytes = serde_json::to_vec(state)?;
     let db = Connection::open(path)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS snapshot(id INTEGER PRIMARY KEY,fingerprint TEXT,data BLOB,digest TEXT)")?;

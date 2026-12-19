@@ -131,3 +131,26 @@ with tempfile.TemporaryDirectory() as d:
     compact=json.loads(json.loads(res)['result']['content'][0]['text'])
     assert 'states' not in compact and compact['ready_count']==119 and compact['active']['id']=='t0'
 print('paged queue and compact MCP delivery passed')
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d)
+    for path in ['specs/001-demo/tasks.md','openspec/changes/demo/tasks.md','.planning/ROADMAP.md']:
+        src=root/path
+        src.parent.mkdir(parents=True)
+        src.write_text('- [ ] Example\n')
+        assert path in run('detect')['sources']
+        assert run('migrate',source=path)['tasks'][0]['origin']['source']==path
+    (root/'TODO.md').write_text('- [ ] A\n')
+    prev=run('migrate',source='TODO.md')
+    args=dict(source='TODO.md',digest=prev['digest'],revision=0,plan_id='legacy')
+    (root/'TODO.md').write_text('- [ ] B\n')
+    run('import',True,**args)
+    assert not (root/'.salem').exists()
+    (root/'TODO.md').write_text('- [ ] A\n')
+    assert run('import',**args)['revision']==1
+    assert run('import',**args)['revision']==1
+    run('rollback',True,revision=0,plan_id='legacy',digest=prev['digest'])
+    run('rollback',revision=1,plan_id='legacy',digest=prev['digest'])
+    assert run('status',plan_id='legacy')['states']=={}
+    run('plan',plan_id='legacy',revision=2,tasks=[task('new')])
+    assert run('status',plan_id='legacy')['ready']==['new']
+print('discovery, digest-checked import, rollback and reuse passed')

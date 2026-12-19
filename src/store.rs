@@ -26,7 +26,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     }
     paths.sort();
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/1");
+    fingerprint.update(b"salem/cache/2");
     let mut records = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         ensure!(
@@ -80,7 +80,10 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(op, "audit" | "queue" | "status" | "context" | "impact" | "simulate");
+    let read_only = matches!(
+        op,
+        "audit" | "queue" | "status" | "context" | "impact" | "simulate"
+    );
     let cwd = std::env::current_dir()?;
     let base = cwd
         .ancestors()
@@ -94,6 +97,16 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     if op == "migrate" {
         return crate::import::preview(base, args);
     }
+    let imported;
+    let (op,args)=if op=="import" {
+        let preview=crate::import::preview(base,args)?;
+        ensure!(args["digest"]==preview["digest"],"source differs from reviewed preview");
+        let digest=preview["digest"].as_str().unwrap();
+        imported=json!({"revision":args["revision"],"plan_id":args.get("plan_id").and_then(Value::as_str).unwrap_or("default"),
+            "operation_id":format!("import-{}-{digest}",args["revision"]),
+            "import_digest":digest,"tasks":preview["tasks"]});
+        ("plan",&imported)
+    }else{(op,args)};
     let path = base.join(".salem");
     let root = path.as_path();
     let id = args
