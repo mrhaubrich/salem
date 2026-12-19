@@ -1,4 +1,4 @@
-#[path="check.rs"]
+#[path = "check.rs"]
 pub(crate) mod check;
 #[path = "policy.rs"]
 mod policy;
@@ -19,7 +19,7 @@ pub struct Task {
     importance: u8,
     difficulty: u8,
     #[serde(default)]
-    check:Option<String>,
+    check: Option<String>,
     #[serde(default)]
     urgency: u8,
     #[serde(default)]
@@ -54,7 +54,7 @@ fn unit_effort() -> u32 {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
-    evidence:BTreeMap<String,Value>,
+    evidence: BTreeMap<String, Value>,
     policy: String,
     phases: Vec<String>,
     age: BTreeMap<String, u64>,
@@ -115,7 +115,12 @@ impl State {
         let mut producers = BTreeMap::new();
         let mut children: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for t in self.tasks.values() {
-            ensure!(t.check.as_ref().is_none_or(|name|!name.is_empty() && !t.files.is_empty()),"checks require an ID and inputs");
+            ensure!(
+                t.check
+                    .as_ref()
+                    .is_none_or(|name| !name.is_empty() && !t.files.is_empty()),
+                "checks require an ID and inputs"
+            );
             ensure!(t.effort > 0, "zero effort");
             for symbol in &t.provides {
                 ensure!(
@@ -236,7 +241,7 @@ impl State {
         let mut data = json!(task);
         data["ancestors"] = json!(ancestors);
         data["step"] = json!(step);
-        data["last_check"]=json!(self.evidence.get(id));
+        data["last_check"] = json!(self.evidence.get(id));
         data["note"] = json!(note);
         data["state"] = json!(self.status[id]);
         data["integration"] = json!(self.groups.contains(id));
@@ -363,13 +368,16 @@ impl State {
                 self.status.insert(id.clone(), "running".into());
                 self.active = Some(id);
             }
-            "_checked"=>{
-                let id=nonempty(v,"id")?;
-                ensure!(self.status.get(&id).is_some_and(|s|s=="reported"),"check requires a report");
-                if v["result"]["passed"]==true{
-                    self.status.insert(id.clone(),"verified".to_owned());
+            "_checked" => {
+                let id = nonempty(v, "id")?;
+                ensure!(
+                    self.status.get(&id).is_some_and(|s| s == "reported"),
+                    "check requires a report"
+                );
+                if v["result"]["passed"] == true {
+                    self.status.insert(id.clone(), "verified".to_owned());
                 }
-                self.evidence.insert(id,v["result"].clone());
+                self.evidence.insert(id, v["result"].clone());
             }
             "verify" | "unblock" => {
                 let id = nonempty(v, "id")?;
@@ -383,7 +391,10 @@ impl State {
                     "invalid transition"
                 );
                 nonempty(v, "evidence")?;
-                ensure!(op!="verify" || self.tasks[&id].check.is_none(),"task requires a trusted check");
+                ensure!(
+                    op != "verify" || self.tasks[&id].check.is_none(),
+                    "task requires a trusted check"
+                );
                 self.status.insert(id, to.into());
             }
             "checkpoint" | "block" | "complete" => {

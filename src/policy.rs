@@ -133,7 +133,9 @@ impl State {
                 if let Some(p) = self.progress.get(&id) {
                     next.progress.insert(id.clone(), p.clone());
                 }
-                if let Some(ev)=self.evidence.get(&id){next.evidence.insert(id.clone(),ev.clone());}
+                if let Some(ev) = self.evidence.get(&id) {
+                    next.evidence.insert(id.clone(), ev.clone());
+                }
                 if let Some(age) = self.age.get(&id) {
                     next.age.insert(id, *age);
                 }

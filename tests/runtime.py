@@ -64,3 +64,34 @@ with tempfile.TemporaryDirectory() as d:
     assert run('status')['revision']==6
     del os.environ['SALEM_TRUST']
 print('trusted checks and evidence audit passed')
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d)/'repo'
+    root.mkdir()
+    def git(*args):
+        return subprocess.check_output(['git',*args],cwd=root,text=True).strip()
+    git('init','-q','-b','main')
+    git('config','user.name','Salem Test')
+    git('config','user.email','test@example.invalid')
+    (root/'README').write_text('base')
+    git('add','README')
+    git('commit','-qm','initial')
+    run('plan',revision=0,tasks=[task('a',files=['file.txt'])])
+    run('next',revision=1)
+    (root/'file.txt').write_text('unfinished')
+    run('checkpoint',step=1,note='resume this',revision=2)
+    (root/'README').write_text('separate edits')
+    git('add','README')
+    staged=git('write-tree')
+    head=git('rev-parse','HEAD')
+    run('handoff',True,revision=3,files=['README'])
+    result=run('handoff',revision=3,files=['file.txt'])
+    assert result['remote_confirmed']==False
+    assert git('write-tree')==staged and git('rev-parse','HEAD')==head
+    assert git('show',result['commit']+':README')=='base'
+    clone=pathlib.Path(d)/'clone'
+    git('clone','-q','--no-local','-b','salem/default',str(root),str(clone))
+    root=clone
+    assert run('next',revision=3)['active']['note']=='resume this'
+    assert (clone/'file.txt').read_text()=='unfinished'
+    assert not (clone/'.salem/cache').exists() or not git('ls-files','.salem/cache')
+print('clean Git handoff passed')

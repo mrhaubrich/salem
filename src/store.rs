@@ -72,7 +72,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
 }
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
-    ensure!(!op.starts_with('_'),"reserved operation");
+    ensure!(!op.starts_with('_'), "reserved operation");
     if op == "validate" {
         let mut preview = State::default();
         let mut proposal = args.clone();
@@ -146,9 +146,11 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             return State::default().summary();
         }
         check_dir(&dir)?;
-        let state=load(&dir,&cache)?.0;
-        if op=="audit" {return state.audit(base);}
-        return state.inspect(op,args);
+        let state = load(&dir, &cache)?.0;
+        if op == "audit" {
+            return state.audit(base);
+        }
+        return state.inspect(op, args);
     }
     fs2::FileExt::lock_exclusive(&lock)?;
     if op == "plan" && !dir.try_exists()? {
@@ -158,12 +160,20 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
-    if op=="next" {ensure!(state.audit(base)?["stale"]==json!([]),"stale verification evidence, audit then invalidate affected work");}
+    if op=="handoff" {return crate::handoff::create(base,&dir,id,args,&state);}
+    if op == "next" {
+        ensure!(
+            state.audit(base)?["stale"] == json!([]),
+            "stale verification evidence, audit then invalidate affected work"
+        );
+    }
     let checked;
-    let (op,args)=if op=="check" {
-        checked=state.check(base,args)?;
-        ("_checked",&checked)
-    }else{(op,args)};
+    let (op, args) = if op == "check" {
+        checked = state.check(base, args)?;
+        ("_checked", &checked)
+    } else {
+        (op, args)
+    };
     state.apply(op, args)?;
     let result = state.summary()?;
     if state.revision != before {
