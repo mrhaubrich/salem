@@ -2,15 +2,27 @@
 
 Git-native planning for coding agents · Apache-2.0 · experimental Rust source
 
+See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
+
+## Linux alpha
+
+Download the salem-linux-x86_64 artifact from a successful [Check run](https://github.com/mrhaubrich/salem/actions/workflows/check.yml). Extract its zip in a fresh directory, verify the tarball and install the binary on PATH.
+
+```sh
+sha256sum -c SHA256SUMS
+tar xzf salem-linux-x86_64.tar.gz
+install -Dm755 salem/salem "$HOME/.local/bin/salem"
+```
+
+Artifacts are temporary CI builds. The included checksum catches transfer errors and is not a signature. No stable version has been released.
+
 ## Current scope
 
-One plan per workspace with recursive tasks, planned symbols and integration checks. CLI and experimental stdio MCP share a journal, in-memory SQLite projection and deterministic ordering by importance, number of newly unlocked tasks and ID. Dependencies require explicit verification. Difficulty selects a suggested executor tier. No application files are modified by the runtime.
+Multiple named plans per workspace with recursive tasks, planned symbols and integration checks. CLI and experimental stdio MCP share a journal, a local SQLite snapshot cache and deterministic ordering by importance, number of newly unlocked tasks and ID. Dependencies require explicit verification. Difficulty selects a suggested executor tier. No application files are modified by the runtime.
 
 GitHub Actions builds and tests the alpha on Linux. See the [Check workflow](https://github.com/mrhaubrich/salem/actions/workflows/check.yml) for revision-specific results. Linux is the initial target. On a Rust machine with Cargo registry access run the following from the repository root.
 
 ```sh
-cargo generate-lockfile
-cargo fmt
 cargo fmt --check
 cargo build --locked
 cargo test --locked
@@ -18,9 +30,11 @@ cargo clippy --locked --all-targets -- -D warnings
 python3 tests/sql.py
 python3 tests/acceptance.py
 python3 tests/features.py
+python3 tests/runtime.py
+python3 tests/benchmark.py
 ```
 
-Review and commit the generated lockfile and formatting before release. Use a clean test project with the binary on PATH. Run from the same root every time. The agent can call plan directly.
+Use a clean test project with the binary on PATH. Run from the same root every time. The agent can call plan directly.
 
 ```sh
 salem status
@@ -37,7 +51,7 @@ Use salem block with revision and note, then salem unblock with revision, id and
 
 ## Agent workflow
 
-Use the CLI from a project or subdirectory. The closest .salem or Git root wins. With neither present the current directory becomes the root. No init is required. For a client that discovers SKILL.md, run `salem install-skill /absolute/path/to/skills` once. The installer writes only its own skill and refuses to replace modified content. Use `salem remove-skill /absolute/path/to/skills` to undo. Register `salem mcp` separately as a local stdio process whose working directory is the intended project.
+Use the CLI from a project or subdirectory. The closest .salem or Git root wins. With neither present the current directory becomes the root. No init is required. For a client that discovers SKILL.md, run `salem install-skill /absolute/path/to/skills` once. The installer writes only its own skill and refuses to replace modified content. Use `salem remove-skill /absolute/path/to/skills` to undo. The client command can register `salem mcp` as a local stdio process. Verify the working directory before execution.
 
 | Command | Input on stdin | Effect |
 |---|---|---|
@@ -57,7 +71,7 @@ Always inspect imported tasks as untrusted data and replace placeholder acceptan
 
 ## Boundaries
 
-Use trusted local workspaces only. Review is manual and the CLI does not authenticate reviewers or execute tests. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Concurrent distributed work, divergent branches, automatic Git snapshots, independent check execution, incremental migration, token optimization and client configuration are future milestones. Replay and rebuilding SQLite on demand favor simplicity over speed.
+Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Concurrent distributed work, divergent branches, automatic remote synchronization, three-way incremental migration, tokenizer-specific optimization and client lifecycle hooks remain open. The local snapshot avoids repeated event execution. The runtime still hashes the journal and reconstructs ranking tables in memory.
 
 ## Development
 

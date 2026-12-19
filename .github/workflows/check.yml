@@ -20,3 +20,22 @@ jobs:
       - run: python3 tests/benchmark.py
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo fmt --check
+      - name: Build Linux alpha and verify an isolated installation
+        run: |
+          cargo build --locked --release
+          mkdir -p dist/salem
+          install -m 0755 target/release/salem dist/salem/salem
+          cp README.md GUIDE.md LICENSE SECURITY.md dist/salem/
+          cp -r skills dist/salem/
+          tar -C dist -czf salem-linux-x86_64.tar.gz salem
+          sha256sum salem-linux-x86_64.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          python3 tests/package.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: salem-linux-x86_64
+          path: |
+            salem-linux-x86_64.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

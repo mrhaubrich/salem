@@ -1,7 +1,7 @@
 import json, pathlib, tempfile, subprocess, shutil
 exe=pathlib.Path(__file__).resolve().parents[1]/'target/debug/salem'
 def run(op, fail=False, **args):
-    p=subprocess.run([exe,op],input=json.dumps(args),cwd=root,capture_output=True,text=True)
+    p=subprocess.run([exe,op,'--json'],input=json.dumps(args),cwd=root,capture_output=True,text=True)
     assert (p.returncode!=0)==fail,(op,p.stdout,p.stderr)
     if not fail: return json.loads(p.stdout)
 def task(id,phase='base',**opts):
