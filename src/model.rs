@@ -1,4 +1,6 @@
-#[path="policy.rs"]
+#[path="check.rs"]
+pub(crate) mod check;
+#[path = "policy.rs"]
 mod policy;
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
@@ -17,17 +19,19 @@ pub struct Task {
     importance: u8,
     difficulty: u8,
     #[serde(default)]
-    urgency:u8,
+    check:Option<String>,
     #[serde(default)]
-    risk:u8,
+    urgency: u8,
     #[serde(default)]
-    uncertainty:u8,
+    risk: u8,
     #[serde(default)]
-    milestones:Vec<String>,
+    uncertainty: u8,
     #[serde(default)]
-    requirements:Vec<String>,
+    milestones: Vec<String>,
     #[serde(default)]
-    decisions:Vec<String>,
+    requirements: Vec<String>,
+    #[serde(default)]
+    decisions: Vec<String>,
     #[serde(default)]
     parent: Option<String>,
     #[serde(default = "unit_effort")]
@@ -50,10 +54,11 @@ fn unit_effort() -> u32 {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
-    policy:String,
-    phases:Vec<String>,
-    age:BTreeMap<String,u64>,
-    worker:Option<String>,
+    evidence:BTreeMap<String,Value>,
+    policy: String,
+    phases: Vec<String>,
+    age: BTreeMap<String, u64>,
+    worker: Option<String>,
     groups: BTreeSet<String>,
     requests: BTreeMap<String, String>,
     tasks: BTreeMap<String, Task>,
@@ -77,7 +82,7 @@ impl State {
         ensure!(self.tasks.is_empty(), "plan already exists");
         let tasks: Vec<Task> = serde_json::from_value(v["tasks"].clone())?;
         ensure!(!tasks.is_empty(), "empty plan");
-        self.configure(v,&tasks)?;
+        self.configure(v, &tasks)?;
         for t in tasks {
             ensure!(
                 !t.id.is_empty()
@@ -110,6 +115,7 @@ impl State {
         let mut producers = BTreeMap::new();
         let mut children: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for t in self.tasks.values() {
+            ensure!(t.check.as_ref().is_none_or(|name|!name.is_empty() && !t.files.is_empty()),"checks require an ID and inputs");
             ensure!(t.effort > 0, "zero effort");
             for symbol in &t.provides {
                 ensure!(
@@ -230,6 +236,7 @@ impl State {
         let mut data = json!(task);
         data["ancestors"] = json!(ancestors);
         data["step"] = json!(step);
+        data["last_check"]=json!(self.evidence.get(id));
         data["note"] = json!(note);
         data["state"] = json!(self.status[id]);
         data["integration"] = json!(self.groups.contains(id));
@@ -245,7 +252,9 @@ impl State {
         let mut data = match op {
             "context" => self.context(&nonempty(args, "id")?)?,
             "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
-            "simulate" => json!({"policy":self.policy,"ranking":self.ranked()?,"order":self.order()?,"ready":self.ready()?}),
+            "simulate" => {
+                json!({"policy":self.policy,"ranking":self.ranked()?,"order":self.order()?,"ready":self.ready()?})
+            }
             _ => return self.summary(),
         };
         data["revision"] = json!(self.revision);
@@ -258,11 +267,15 @@ impl State {
         Ok(data)
     }
 
-    fn ready(&self)->Result<Vec<String>> {
-        Ok(self.ranked()?.into_iter().map(|row|row["id"].as_str().unwrap().to_string()).collect())
+    fn ready(&self) -> Result<Vec<String>> {
+        Ok(self
+            .ranked()?
+            .into_iter()
+            .map(|row| row["id"].as_str().unwrap().to_string())
+            .collect())
     }
 
-    fn eligible(&self) -> Result<Vec<(String,u64)>> {
+    fn eligible(&self) -> Result<Vec<(String, u64)>> {
         let db = rusqlite::Connection::open_in_memory()?;
         db.execute_batch(include_str!("schema.sql"))?;
         for t in self.tasks.values() {
@@ -280,7 +293,7 @@ impl State {
             }
         }
         let mut query = db.prepare("SELECT id,unlocks FROM ranked")?;
-        let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?,r.get::<_,u64>(1)?)))?;
+        let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -303,15 +316,18 @@ impl State {
             v["revision"].as_u64() == Some(self.revision as u64),
             "revision mismatch"
         );
-        if matches!(op,"next"|"block"|"checkpoint"|"complete") && self.worker.is_some(){
-            ensure!(self.worker.as_deref()==v["worker"].as_str(),"active work belongs to another worker");
+        if matches!(op, "next" | "block" | "checkpoint" | "complete") && self.worker.is_some() {
+            ensure!(
+                self.worker.as_deref() == v["worker"].as_str(),
+                "active work belongs to another worker"
+            );
         }
         match op {
-            "revise"=>self.revise(v)?,
-            "takeover"=>{
-                ensure!(self.active.is_some(),"nothing to reclaim");
-                nonempty(v,"note")?;
-                self.worker=Some(nonempty(v,"worker")?);
+            "revise" => self.revise(v)?,
+            "takeover" => {
+                ensure!(self.active.is_some(), "nothing to reclaim");
+                nonempty(v, "note")?;
+                self.worker = Some(nonempty(v, "worker")?);
             }
             "plan" => self.plan(v)?,
             "invalidate" => {
@@ -319,11 +335,12 @@ impl State {
                 for id in self.affected(nonempty(v, "id")?)? {
                     if self.active.as_ref() == Some(&id) {
                         self.active = None;
-                    self.worker=None;
+                        self.worker = None;
                     }
                     if self.status[&id] != "blocked" {
                         self.status.insert(id.clone(), "pending".into());
                     }
+                    self.evidence.remove(&id);
                     self.progress.insert(id, (0, note.clone()));
                 }
             }
@@ -331,18 +348,28 @@ impl State {
                 if self.active.is_some() {
                     return Ok(());
                 }
-                let ready=self.ready()?;
+                let ready = self.ready()?;
                 let id = ready
                     .first()
                     .ok_or_else(|| anyhow::anyhow!("no eligible task"))?
                     .to_string();
                 for candidate in ready {
-                    *self.age.entry(candidate).or_default()+=1;
+                    *self.age.entry(candidate).or_default() += 1;
                 }
                 self.age.remove(&id);
-                if v.get("worker").is_some(){ self.worker=Some(nonempty(v,"worker")?); }
+                if v.get("worker").is_some() {
+                    self.worker = Some(nonempty(v, "worker")?);
+                }
                 self.status.insert(id.clone(), "running".into());
                 self.active = Some(id);
+            }
+            "_checked"=>{
+                let id=nonempty(v,"id")?;
+                ensure!(self.status.get(&id).is_some_and(|s|s=="reported"),"check requires a report");
+                if v["result"]["passed"]==true{
+                    self.status.insert(id.clone(),"verified".to_owned());
+                }
+                self.evidence.insert(id,v["result"].clone());
             }
             "verify" | "unblock" => {
                 let id = nonempty(v, "id")?;
@@ -356,6 +383,7 @@ impl State {
                     "invalid transition"
                 );
                 nonempty(v, "evidence")?;
+                ensure!(op!="verify" || self.tasks[&id].check.is_none(),"task requires a trusted check");
                 self.status.insert(id, to.into());
             }
             "checkpoint" | "block" | "complete" => {
@@ -382,7 +410,7 @@ impl State {
                     };
                     self.status.insert(id, status.into());
                     self.active = None;
-                    self.worker=None;
+                    self.worker = None;
                 }
             }
             _ => bail!("unknown operation"),

@@ -1,26 +1,41 @@
 use crate::model::State;
-use anyhow::{ensure,Result};
-use rusqlite::{Connection,OpenFlags};
+use anyhow::{ensure, Result};
+use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
-pub fn load(path:&Path,key:&str)->Result<State>{
-    ensure!(path.symlink_metadata()?.is_file(),"unsafe cache");
-    let db=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let (bytes,hash):(Vec<u8>,String)=db.query_row(
-        "SELECT data,digest FROM snapshot WHERE fingerprint=?1",[key],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    ensure!(blake3::hash(&bytes).to_hex().as_str()==hash,"corrupt snapshot");
+pub fn load(path: &Path, key: &str) -> Result<State> {
+    ensure!(path.symlink_metadata()?.is_file(), "unsafe cache");
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let (bytes, hash): (Vec<u8>, String) = db.query_row(
+        "SELECT data,digest FROM snapshot WHERE fingerprint=?1",
+        [key],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    ensure!(
+        blake3::hash(&bytes).to_hex().as_str() == hash,
+        "corrupt snapshot"
+    );
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-pub fn save(path:&Path,key:&str,state:&State)->Result<()>{
-    let parent=path.parent().unwrap();
-    if !parent.try_exists()? {std::fs::create_dir(parent)?;}
-    ensure!(parent.symlink_metadata()?.is_dir(),"unsafe cache directory");
-    if let Ok(meta)=path.symlink_metadata(){ensure!(meta.is_file(),"unsafe cache");}
-    let bytes=serde_json::to_vec(state)?;
-    let db=Connection::open(path)?;
+pub fn save(path: &Path, key: &str, state: &State) -> Result<()> {
+    let parent = path.parent().unwrap();
+    if !parent.try_exists()? {
+        std::fs::create_dir(parent)?;
+    }
+    ensure!(
+        parent.symlink_metadata()?.is_dir(),
+        "unsafe cache directory"
+    );
+    if let Ok(meta) = path.symlink_metadata() {
+        ensure!(meta.is_file(), "unsafe cache");
+    }
+    let bytes = serde_json::to_vec(state)?;
+    let db = Connection::open(path)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS snapshot(id INTEGER PRIMARY KEY,fingerprint TEXT,data BLOB,digest TEXT)")?;
-    db.execute("INSERT OR REPLACE INTO snapshot VALUES(1,?1,?2,?3)",
-        rusqlite::params![key,bytes,blake3::hash(&bytes).to_hex().to_string()])?;
+    db.execute(
+        "INSERT OR REPLACE INTO snapshot VALUES(1,?1,?2,?3)",
+        rusqlite::params![key, bytes, blake3::hash(&bytes).to_hex().to_string()],
+    )?;
     Ok(())
 }

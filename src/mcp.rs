@@ -6,6 +6,7 @@ use std::io::{self, BufRead, Write};
 fn tools() -> Vec<Value> {
     [
         ("status","Inspect the current plan",vec![]),
+        ("audit","Inspect stale verification inputs",vec![]),
         ("detect","List planning source candidates",vec![]),
         ("migrate","Preview an untrusted source without applying it",vec!["source"]),
         ("context","Inspect one task and its constraints",vec!["id"]),
@@ -42,6 +43,7 @@ fn tools() -> Vec<Value> {
             let task=&mut props["tasks"]["items"]["properties"];
             task["origin"]=json!({"type":"object"});
             task["parent"]=json!({"type":"string"});
+            task["check"]=json!({"type":"string"});
             task["effort"]=json!({"type":"integer","minimum":1});
             for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
             for field in ["provides","uses","constraints","files","milestones","requirements","decisions"] {

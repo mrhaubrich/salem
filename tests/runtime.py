@@ -38,3 +38,29 @@ with tempfile.TemporaryDirectory() as d:
     assert run('status')==before
     assert not (root/'.salem/cache').exists()
 print('policies, workers, revisions, cache and named plans passed')
+
+with tempfile.TemporaryDirectory() as d:
+    import os
+    root=pathlib.Path(d)/'project'
+    root.mkdir()
+    (root/'source.txt').write_text('ready')
+    trust=pathlib.Path(d)/'trusted.json'
+    os.environ['SALEM_TRUST']=str(trust)
+    run('plan',revision=0,tasks=[task('a',check='check-file',files=['source.txt'])])
+    run('next',revision=1)
+    run('checkpoint',revision=2,step=1,note='done')
+    run('complete',revision=3,evidence='observed')
+    run('verify',True,revision=4,id='a',evidence='manual bypass')
+    run('check',True,id='a',revision=4)
+    def setup(binary):
+        trust.write_text(json.dumps({'workspace':str(root.resolve()),'checks':{'check-file':{'argv':[shutil.which(binary)],'timeout_seconds':5}}}))
+    setup('false')
+    assert run('check',id='a',revision=4)['states']['a']=='reported'
+    assert run('context',id='a')['last_check']['passed']==False
+    setup('true')
+    assert run('check',id='a',revision=5)['complete']
+    (root/'source.txt').write_text('modified')
+    assert run('audit')['stale']==['a']
+    assert run('status')['revision']==6
+    del os.environ['SALEM_TRUST']
+print('trusted checks and evidence audit passed')

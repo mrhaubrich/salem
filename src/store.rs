@@ -15,7 +15,7 @@ fn hash(v: &Value) -> String {
     blake3::hash(v.to_string().as_bytes()).to_hex().to_string()
 }
 
-fn load(dir:&Path,cache:&Path)->Result<(State,blake3::Hasher)> {
+fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     let mut state = State::default();
     let mut paths = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -25,21 +25,32 @@ fn load(dir:&Path,cache:&Path)->Result<(State,blake3::Hasher)> {
         }
     }
     paths.sort();
-    let mut fingerprint=blake3::Hasher::new();
+    let mut fingerprint = blake3::Hasher::new();
     fingerprint.update(b"salem/cache/1");
-    let mut records=Vec::new();
-    for (index,path) in paths.into_iter().enumerate() {
-        ensure!(path==dir.join(format!("{:08}.json",index+1)) && path.symlink_metadata()?.is_file(),"invalid journal path");
-        let bytes=fs::read(&path)?;
+    let mut records = Vec::new();
+    for (index, path) in paths.into_iter().enumerate() {
+        ensure!(
+            path == dir.join(format!("{:08}.json", index + 1))
+                && path.symlink_metadata()?.is_file(),
+            "invalid journal path"
+        );
+        let bytes = fs::read(&path)?;
         fingerprint.update(blake3::hash(&bytes).as_bytes());
-        records.push((path,bytes));
+        records.push((path, bytes));
     }
-    if cache.parent().unwrap().symlink_metadata().is_ok_and(|m|m.is_dir()){
-        if let Ok(hit)=crate::cache::load(cache,fingerprint.finalize().to_hex().as_str()){
-            if hit.revision==records.len(){return Ok((hit,fingerprint));}
+    if cache
+        .parent()
+        .unwrap()
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_dir())
+    {
+        if let Ok(hit) = crate::cache::load(cache, fingerprint.finalize().to_hex().as_str()) {
+            if hit.revision == records.len() {
+                return Ok((hit, fingerprint));
+            }
         }
     }
-    for (path,bytes) in records {
+    for (path, bytes) in records {
         let n = state.revision + 1;
         ensure!(
             path == dir.join(format!("{n:08}.json")),
@@ -57,18 +68,19 @@ fn load(dir:&Path,cache:&Path)->Result<(State,blake3::Hasher)> {
         ensure!(state.revision == n, "duplicate event");
         state.digest = digest;
     }
-    Ok((state,fingerprint))
+    Ok((state, fingerprint))
 }
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
+    ensure!(!op.starts_with('_'),"reserved operation");
     if op == "validate" {
         let mut preview = State::default();
-        let mut proposal=args.clone();
-        proposal["revision"]=json!(0);
-        preview.apply("plan",&proposal)?;
+        let mut proposal = args.clone();
+        proposal["revision"] = json!(0);
+        preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(op, "status" | "context" | "impact" | "simulate");
+    let read_only = matches!(op, "audit" | "status" | "context" | "impact" | "simulate");
     let cwd = std::env::current_dir()?;
     let base = cwd
         .ancestors()
@@ -84,20 +96,38 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     }
     let path = base.join(".salem");
     let root = path.as_path();
-    let id=args.get("plan_id").map(|x|x.as_str().unwrap_or("")).unwrap_or("default");
-    ensure!(!id.is_empty() && id.len()<=80 && id.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_".contains(&b)),"invalid plan_id");
-    let cache=root.join("cache").join(format!("{id}.sqlite3"));
-    let dir=if id=="default"{root.join("events")}else{root.join(format!("events-{id}"))};
-    let mut input=args.clone();
-    if op=="plan" && input.get("policy").is_none(){
-        let config=root.join("config.toml");
-        if let Ok(meta)=config.symlink_metadata(){
-            ensure!(meta.is_file(),"invalid project config");
-            let settings:toml::Value=toml::from_str(&fs::read_to_string(config)?)?;
-            if let Some(policy)=settings.get("policy"){input["policy"]=json!(policy.as_str().ok_or_else(||anyhow::anyhow!("expected policy string"))?);}
+    let id = args
+        .get("plan_id")
+        .map(|x| x.as_str().unwrap_or(""))
+        .unwrap_or("default");
+    ensure!(
+        !id.is_empty()
+            && id.len() <= 80
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+        "invalid plan_id"
+    );
+    let cache = root.join("cache").join(format!("{id}.sqlite3"));
+    let dir = if id == "default" {
+        root.join("events")
+    } else {
+        root.join(format!("events-{id}"))
+    };
+    let mut input = args.clone();
+    if op == "plan" && input.get("policy").is_none() {
+        let config = root.join("config.toml");
+        if let Ok(meta) = config.symlink_metadata() {
+            ensure!(meta.is_file(), "invalid project config");
+            let settings: toml::Value = toml::from_str(&fs::read_to_string(config)?)?;
+            if let Some(policy) = settings.get("policy") {
+                input["policy"] = json!(policy
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("expected policy string"))?);
+            }
         }
     }
-    let args=&input;
+    let args = &input;
     if !root.try_exists()? {
         ensure!(fs::symlink_metadata(root).is_err(), "unsafe root");
         if op == "status" {
@@ -112,18 +142,28 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
     let lock = File::open(root)?;
     if read_only {
         fs2::FileExt::lock_shared(&lock)?;
-        if !dir.try_exists()? && op=="status"{return State::default().summary();}
+        if !dir.try_exists()? && op == "status" {
+            return State::default().summary();
+        }
         check_dir(&dir)?;
-        return load(&dir,&cache)?.0.inspect(op, args);
+        let state=load(&dir,&cache)?.0;
+        if op=="audit" {return state.audit(base);}
+        return state.inspect(op,args);
     }
     fs2::FileExt::lock_exclusive(&lock)?;
-    if op=="plan" && !dir.try_exists()?{
-        State::default().apply(op,args)?;
+    if op == "plan" && !dir.try_exists()? {
+        State::default().apply(op, args)?;
         fs::create_dir(&dir)?;
     }
     check_dir(&dir)?;
-    let (mut state,mut fingerprint)=load(&dir,&cache)?;
+    let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
+    if op=="next" {ensure!(state.audit(base)?["stale"]==json!([]),"stale verification evidence, audit then invalidate affected work");}
+    let checked;
+    let (op,args)=if op=="check" {
+        checked=state.check(base,args)?;
+        ("_checked",&checked)
+    }else{(op,args)};
     state.apply(op, args)?;
     let result = state.summary()?;
     if state.revision != before {
@@ -132,17 +172,18 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
         let path = dir.join(format!("{:08}.json", state.revision));
         let tmp = dir.join(format!(".{}.tmp", std::process::id()));
         let mut out = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        let bytes=format!("{event}\n");
+        let bytes = format!("{event}\n");
         out.write_all(bytes.as_bytes())?;
         fingerprint.update(blake3::hash(bytes.as_bytes()).as_bytes());
-        state.digest=hash(&body);
+        state.digest = hash(&body);
         out.sync_all()?;
         fs::hard_link(&tmp, path)?;
         fs::remove_file(tmp)?;
         File::open(&dir)?.sync_all()?;
         lock.sync_all()?;
     }
-    if let Err(error)=crate::cache::save(&cache,fingerprint.finalize().to_hex().as_str(),&state){
+    if let Err(error) = crate::cache::save(&cache, fingerprint.finalize().to_hex().as_str(), &state)
+    {
         eprintln!("cache skipped: {error}");
     }
     Ok(result)
