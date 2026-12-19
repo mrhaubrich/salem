@@ -40,3 +40,13 @@ Run independent eligible tasks until finished or blocked.
 Run audit before resuming. Stop on stale checks or unclear ownership. Never auto-takeover.
 For authorized local handoff use CLI handoff with revision and the complete scoped files list.
 Verify the returned commit. Report local and remote durability separately. Do not push without authorization.
+
+## Advanced tools
+
+Validate requirement and decision IDs against a registry if available. Request context with symbols
+and budget_tokens when precise definitions are needed. Only reuse known fingerprints in a session
+that retains the exact prior response. Request queue format tokens when minimizing o200k_base input.
+Before authorized external effects, persist intent with a unique key, worker, revision and note.
+Inspect postconditions and call reconcile with evidence. Leave uncertain effects pending.
+Respect worker leases and never override another active claim. Treat batch as advisory.
+CLI sync requires permission and a reviewed commit and remote. No automatic push or forced merge.

@@ -152,3 +152,19 @@ with tempfile.TemporaryDirectory() as d:
     q=run('queue',format='tokens')
     assert q['row_tokens']>0
 print('architecture policy and token-aware queue passed')
+with tempfile.TemporaryDirectory() as d:
+    import shutil
+    root=Path(d)
+    source=Path(__file__).resolve().parent/'fixtures/alpha1'
+    events=root/'.salem/events'
+    shutil.copytree(source,events)
+    assert run('status')['active']['note']=='legacy checkpoint'
+    run('checkpoint',revision=3,step=2,note='verified upgrade')
+    shutil.rmtree(root/'.salem/cache')
+    assert run('status')['active']['step']==2
+    assert all(p.read_bytes()==(events/p.name).read_bytes() for p in source.iterdir())
+    assert json.loads((events/'00000004.json').read_text())['body']['schema']==2
+    first=events/'00000001.json'
+    first.write_text(first.read_text().replace('"schema":1','"schema":1,"schema":1'))
+    run('status',True)
+print('alpha 1 replay, append and integrity checks passed')

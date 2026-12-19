@@ -1,22 +1,20 @@
 # Salem engineering handoff
 
-Canonical repository [mrhaubrich/salem](https://github.com/mrhaubrich/salem), Apache-2.0. Work from GitHub main. Local scratch commit IDs are different. The numbered roadmap describes production targets. Passing alpha tests do not mark an entire roadmap task complete.
+Canonical repository [mrhaubrich/salem](https://github.com/mrhaubrich/salem), Apache-2.0. Base further work on main. The roadmap lists targets. A passing test for one feature does not certify the entire task.
 
-## Implemented and covered by the Linux pipeline
+## Alpha 2 scope
 
-- T1–5. Rust CLI, pinned dependencies, read-only discovery, event integrity, operation IDs, optimistic revisions, file locks, hash-checked disposable SQLite snapshots and journal replay.
-- T6–10. Hierarchy, symbols, requirements and decision references, milestones, phase policies, critical-path effort estimates, ranked choices, worker labels, affected-task invalidation, full-contract replacement and effort totals.
-- T11–13. Manual or workspace-bound checks, last-check evidence, input audit, explicit local Git checkpoint branches and clean-clone tests.
-- T14–18. Bounded context, compact MCP replies, reversible skill installation, public backlog preview and self-import smoke checks.
-- T20–27. Paginated status with compact JSON or tabular TOON, simulation, Markdown and backlog migration, guarded rollback, five client profile fixtures, byte measurements and Linux packaging.
+- T1–5. Pinned build, journal schema 2 with stored scheduling decisions and schema 1 replay, duplicate input rejection, optimistic revisions, file locks and disposable SQLite snapshots.
+- T6–10. Task hierarchy, optional registry validation, milestone counting, hard phase gates, adaptive ranking, worker labels and expiring claims, full revisions and partial patches.
+- T11–13. External check profiles, input and environment audit, failure escalation, explicit side-effect reconciliation, isolated local checkpoints and remote verification using a temporary bare repository.
+- T14–19. Tree-sitter declaration lookup in four language modes, fingerprint reuse, import policy, CLI, MCP, installable skill, fixed-text lifecycle hints, protocol version responses and backlog smoke test.
+- T20–25. Optional o200k_base counts, adaptive tabular output, disjoint batches, detached worktrees, checked migration and stable-ID merge previews, five reversible configuration formats.
+- T26–28. SQL differential tests, Linux package checksum, release fixture, dependency inventory, README, operator guide and security policy. Check Actions for the exact revision and platform results.
 
-## Remaining production gates
+## Remaining production work
 
-1. T3–5. Reject duplicate JSON keys, version journal upgrades, handle divergent histories, and measure incremental SQLite projections beyond the current snapshot cache. Do not skip corruption checks.
-2. T6–10. Validate requirement and decision definitions against a registry. Preserve edits through explicit change sets. Add expiring worker leases, multi-agent isolation and starvation/load tests.
-3. T11–13. Reconcile interrupted external side effects, diagnose repeated failures and bind evidence to full toolchain and environment inputs. Support remote-confirmed handoff and safe rebasing of multiple snapshots. Scope today covers existing files only.
-4. T14–19. Add symbol-aware context selection, architecture enforcement, native lifecycle hooks, protocol negotiation, live client tests and a real self-hosted backlog reconciled with evidence.
-5. T20–25. Benchmark real tokenizer costs, session deltas, parallel resource conflicts, source-specific adapters, version checks and three-way imports. A checkbox import is not a full migration of a planning framework.
-6. T26–28. Benchmark cost per verified task across models, test OS portability, review third-party licenses and security, sign artifacts, test update and rollback across versions, then decide release readiness. No stable release yet.
-
-Use the successful Check job for the exact commit as evidence. Keep Cargo.lock committed. Preserve prior journals and test new features in disposable profiles and Git repositories.
+1. Measure incremental projections and cached symbol indexes on realistic large monorepos. The cache still reads journal bytes. Source declarations are parsed on demand. Static import checks cannot resolve dynamic imports or aliases.
+2. Coordinate multiple active workers and conflicts across machines. Worktrees are prepared but workers are not automatically dispatched, merged or trusted. Do not automatically retry unknown external effects. Reconcile divergent journals and extend scoped snapshots to deletions.
+3. Test installed Codex, Claude Code, Copilot and OpenCode processes, including native lifecycle events. Current tests cover configuration round trips, stdio and hooks through fixtures. Reconcile a real self-hosted backlog with human evidence before accepting completion claims.
+4. Expand migration coverage with versioned fixtures from each framework. Implement explicit matching for tasks without stable IDs. Avoid automatic conversion of unknown formats.
+5. Measure time and cost per verified task with approved live models. Current routing is advisory. Compare tokenizer and model overhead under production workloads. Review dependency licenses, obtain release provenance and signing, and test platform upgrades and rollback before declaring stable.

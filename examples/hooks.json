@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "salem hook"}]}],
+    "PreCompact": [{"hooks": [{"type": "command", "command": "salem hook"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "salem hook"}]}]
+  }
+}

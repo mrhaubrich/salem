@@ -12,14 +12,19 @@ pub fn tokens(text: &str) -> usize {
         .len()
 }
 
-fn excerpts(base: &Path, file: &str, wanted: &BTreeSet<String>,forbidden:&[String]) -> Result<Vec<Value>> {
+fn excerpts(
+    base: &Path,
+    file: &str,
+    wanted: &BTreeSet<String>,
+    forbidden: &[String],
+) -> Result<Vec<Value>> {
     let lang: tree_sitter::Language = match Path::new(file).extension().and_then(|s| s.to_str()) {
         Some("rs") => tree_sitter_rust::LANGUAGE.into(),
         Some("py") => tree_sitter_python::LANGUAGE.into(),
         Some("ts") => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
         Some("tsx") => tree_sitter_typescript::LANGUAGE_TSX.into(),
-        _ if forbidden.is_empty()=>return Ok(Vec::new()),
-        _=>anyhow::bail!("unsupported language for import check: {file}"),
+        _ if forbidden.is_empty() => return Ok(Vec::new()),
+        _ => anyhow::bail!("unsupported language for import check: {file}"),
     };
     let path = scoped(base, file)?;
     ensure!(path.metadata()?.len() <= 2_000_000, "source exceeds 2 MB");
@@ -29,14 +34,30 @@ fn excerpts(base: &Path, file: &str, wanted: &BTreeSet<String>,forbidden:&[Strin
     let tree = parser
         .parse(&text, None)
         .context("source cannot be parsed")?;
-    ensure!(forbidden.is_empty() || !tree.root_node().has_error(),"cannot verify invalid syntax");
+    ensure!(
+        forbidden.is_empty() || !tree.root_node().has_error(),
+        "cannot verify invalid syntax"
+    );
     let mut stack = vec![tree.root_node()];
     let mut result = Vec::new();
     while let Some(node) = stack.pop() {
-        if !forbidden.is_empty() && matches!(node.kind(),"use_declaration"|"extern_crate_declaration"|"import_statement"|"import_from_statement"|"export_statement"){
-            let raw=&text[node.byte_range()];
-            for rule in forbidden{
-                ensure!(!raw.split(|c:char| !c.is_alphanumeric() && c!='_').any(|segment|segment==rule),"forbidden import {rule} in {file}");
+        if !forbidden.is_empty()
+            && matches!(
+                node.kind(),
+                "use_declaration"
+                    | "extern_crate_declaration"
+                    | "import_statement"
+                    | "import_from_statement"
+                    | "export_statement"
+            )
+        {
+            let raw = &text[node.byte_range()];
+            for rule in forbidden {
+                ensure!(
+                    !raw.split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|segment| segment == rule),
+                    "forbidden import {rule} in {file}"
+                );
             }
         }
         if matches!(
@@ -74,13 +95,17 @@ fn excerpts(base: &Path, file: &str, wanted: &BTreeSet<String>,forbidden:&[Strin
 }
 
 impl State {
-    pub(crate) fn enforce(&self,base:&Path,args:&Value,op:&str)->Result<()>{
-        let id=if op=="complete"{self.active.as_deref()}else{args["id"].as_str()};
-        if let Some(task)=id.and_then(|key|self.tasks.get(key)){
-            if !task.forbid_imports.is_empty(){
-                ensure!(!task.files.is_empty(),"missing files for import policy");
-                for file in &task.files{
-                    excerpts(base,file,&BTreeSet::new(),&task.forbid_imports)?;
+    pub(crate) fn enforce(&self, base: &Path, args: &Value, op: &str) -> Result<()> {
+        let id = if op == "complete" {
+            self.active.as_deref()
+        } else {
+            args["id"].as_str()
+        };
+        if let Some(task) = id.and_then(|key| self.tasks.get(key)) {
+            if !task.forbid_imports.is_empty() {
+                ensure!(!task.files.is_empty(), "missing files for import policy");
+                for file in &task.files {
+                    excerpts(base, file, &BTreeSet::new(), &task.forbid_imports)?;
                 }
             }
         }
@@ -112,7 +137,7 @@ impl State {
             );
             let mut selected = Vec::new();
             for file in task.files.iter().collect::<BTreeSet<_>>() {
-                selected.extend(excerpts(base, file, &symbols,&[])?);
+                selected.extend(excerpts(base, file, &symbols, &[])?);
             }
             for name in &symbols {
                 ensure!(

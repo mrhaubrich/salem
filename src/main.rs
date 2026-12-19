@@ -1,8 +1,8 @@
-mod hooks;
 mod cache;
 mod client;
 mod gitops;
 mod handoff;
+mod hooks;
 mod import;
 mod install;
 mod mcp;

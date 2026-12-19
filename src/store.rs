@@ -61,11 +61,18 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         let body = &v["body"];
         let digest = hash(body);
         ensure!(
-            v["digest"] == digest && body["prior"] == state.digest && matches!(body["schema"].as_u64(),Some(1|2)),
+            v["digest"] == digest
+                && body["prior"] == state.digest
+                && matches!(body["schema"].as_u64(), Some(1 | 2)),
             "invalid event"
         );
-        if body["schema"]==2 && body["op"]=="next"{
-            state.replay_choice=Some(body["selected"].as_str().ok_or_else(||anyhow::anyhow!("missing scheduling decision"))?.to_string());
+        if body["schema"] == 2 && body["op"] == "next" {
+            state.replay_choice = Some(
+                body["selected"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing scheduling decision"))?
+                    .to_string(),
+            );
         }
         state.apply(body["op"].as_str().unwrap_or(""), &body["args"])?;
         ensure!(state.revision == n, "duplicate event");
@@ -228,7 +235,9 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             ensure!(now < until, "lease expired; reconcile and take over");
         }
     }
-    if op=="isolate"{return crate::gitops::isolate(base,&state,args);}
+    if op == "isolate" {
+        return crate::gitops::isolate(base, &state, args);
+    }
     if op == "handoff" {
         return crate::handoff::create(base, &dir, id, args, &state);
     }
@@ -238,7 +247,9 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             "stale verification evidence, audit then invalidate affected work"
         );
     }
-    if matches!(op,"check"|"verify"|"complete"){state.enforce(base,args,op)?;}
+    if matches!(op, "check" | "verify" | "complete") {
+        state.enforce(base, args, op)?;
+    }
     let checked;
     let (op, args) = if op == "check" {
         checked = state.check(base, args)?;

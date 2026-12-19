@@ -75,8 +75,10 @@ fn reply(req: &Value) -> Value {
     let id = &req["id"];
     let p = &req["params"];
     let result = match req["method"].as_str().unwrap_or("") {
-        "initialize" => json!({"protocolVersion":match p["protocolVersion"].as_str(){Some("2025-11-25")=>"2025-11-25",Some("2025-03-26")=>"2025-03-26",_=>"2025-06-18"},"capabilities":{"tools":{}},
-            "serverInfo":{"name":"salem","version":env!("CARGO_PKG_VERSION")}}),
+        "initialize" => {
+            json!({"protocolVersion":match p["protocolVersion"].as_str(){Some("2025-11-25")=>"2025-11-25",Some("2025-03-26")=>"2025-03-26",_=>"2025-06-18"},"capabilities":{"tools":{}},
+            "serverInfo":{"name":"salem","version":env!("CARGO_PKG_VERSION")}})
+        }
         "ping" => json!({}),
         "tools/list" => json!({"tools":tools()}),
         "tools/call" if tools().iter().any(|t| t["name"] == p["name"]) => {

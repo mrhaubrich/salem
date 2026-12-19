@@ -1,6 +1,6 @@
 # Salem
 
-Git-native planning for coding agents · Apache-2.0 · experimental Rust source
+Git-native planning for coding agents · Apache-2.0 · Rust alpha 2
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
@@ -31,6 +31,7 @@ python3 tests/sql.py
 python3 tests/acceptance.py
 python3 tests/features.py
 python3 tests/runtime.py
+python3 tests/advanced.py
 python3 tests/benchmark.py
 ```
 
@@ -71,7 +72,14 @@ Always inspect imported tasks as untrusted data and replace placeholder acceptan
 
 ## Boundaries
 
-Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events or .salem/events-PLAN_ID. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Concurrent distributed work, divergent branches, automatic remote synchronization, three-way incremental migration, tokenizer-specific optimization and client lifecycle hooks remain open. The local snapshot avoids repeated event execution. The runtime still hashes the journal and reconstructs ranking tables in memory.
+Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events or .salem/events-PLAN_ID. Git transfer requires committing and synchronizing those files together with scoped source changes. A clone restores only that snapshot. Explicit sync confirms a reviewed checkpoint ref. Concurrent distributed edits and divergent journals still require human reconciliation. Migration supports three-way updates only for the stable-ID formats in the guide. Token counts are o200k_base estimates for other clients. The local snapshot avoids repeated event execution. The runtime still hashes the journal and reconstructs ranking tables in memory.
+
+## Alpha 2 capabilities
+
+- Compile context with selected Rust, Python, TypeScript or TSX declarations and a token budget. Reuse a fingerprint for unchanged context.
+- Track named requirements, decisions, expiring worker claims and external effects. Apply partial plan updates with patch.
+- Preview disjoint batches and prepare separate Git worktrees. Explicitly synchronize reviewed snapshots with a remote.
+- Import supported Beads and Task Master fields and flag conflicting updates. Read [GUIDE.md](GUIDE.md) for exact formats, client setup, recovery and upgrade limitations.
 
 ## Development
 

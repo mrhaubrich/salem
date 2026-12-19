@@ -67,22 +67,61 @@ pub fn sync(base: &Path, id: &str, args: &Value) -> Result<Value> {
     Ok(json!({"remote":remote,"reference":reference,"commit":sha,"remote_confirmed":true}))
 }
 
-pub fn isolate(base:&Path,state:&crate::model::State,args:&Value)->Result<Value>{
-    ensure!(args["revision"].as_u64()==Some(state.revision as u64),"revision mismatch");
-    let output=std::path::PathBuf::from(args["directory"].as_str().context("existing empty output directory required")?);
-    ensure!(output.is_absolute() && output.canonicalize()?==output && !output.starts_with(base) && output.read_dir()?.next().is_none(),"need a clean external directory");
-    let plan=state.inspect("batch",args)?;
-    let ids=plan["ids"].as_array().unwrap();
-    ensure!(!ids.is_empty(),"no declared, disjoint work");
-    ensure!(state.summary()?["active"].is_null() && state.audit(base)?["stale"]==json!([]),"finish active work or reconcile stale inputs first");
-    ensure!(git(base,&["status","--porcelain","--untracked-files=all","--",".",":(exclude).salem"])?.is_empty(),"commit pending source changes first");
-    let head=git(base,&["rev-parse","--verify","HEAD"])?;
-    let mut assignments=Vec::new();
-    for id in ids{
-        let key=id.as_str().unwrap();
-        let dest=output.join(key);
-        let contract=state.compile(base,&json!({"id":key}))?;
-        git(base,&["worktree","add","--detach",dest.to_str().context("expected UTF-8 path")?,&head])?;
+pub fn isolate(base: &Path, state: &crate::model::State, args: &Value) -> Result<Value> {
+    ensure!(
+        args["revision"].as_u64() == Some(state.revision as u64),
+        "revision mismatch"
+    );
+    let output = std::path::PathBuf::from(
+        args["directory"]
+            .as_str()
+            .context("existing empty output directory required")?,
+    );
+    ensure!(
+        output.is_absolute()
+            && output.canonicalize()? == output
+            && !output.starts_with(base)
+            && output.read_dir()?.next().is_none(),
+        "need a clean external directory"
+    );
+    let plan = state.inspect("batch", args)?;
+    let ids = plan["ids"].as_array().unwrap();
+    ensure!(!ids.is_empty(), "no declared, disjoint work");
+    ensure!(
+        state.summary()?["active"].is_null() && state.audit(base)?["stale"] == json!([]),
+        "finish active work or reconcile stale inputs first"
+    );
+    ensure!(
+        git(
+            base,
+            &[
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                ".",
+                ":(exclude).salem"
+            ]
+        )?
+        .is_empty(),
+        "commit pending source changes first"
+    );
+    let head = git(base, &["rev-parse", "--verify", "HEAD"])?;
+    let mut assignments = Vec::new();
+    for id in ids {
+        let key = id.as_str().unwrap();
+        let dest = output.join(key);
+        let contract = state.compile(base, &json!({"id":key}))?;
+        git(
+            base,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                dest.to_str().context("expected UTF-8 path")?,
+                &head,
+            ],
+        )?;
         assignments.push(json!({"directory":dest,"contract":contract}));
     }
     Ok(json!({"base":head,"assignments":assignments,"revision":state.revision}))

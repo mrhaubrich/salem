@@ -39,3 +39,46 @@ A local checkpoint is not a remote backup. After reviewing the commit, explicitl
 Run detect first. Read-only migrate accepts supported root files plus .planning/ROADMAP.md, specs/<feature>/tasks.md and openspec/changes/<change>/tasks.md. The Markdown reader extracts checkboxes and ignores fenced blocks. Directory hints are not full format adapters. Code snippets are untrusted. Inspect the task list and original status flags. Enrich placeholders with concrete checks before using the plan for real work.
 
 For an unchanged preview, use the CLI import with source, digest, revision and optional plan_id. The digest must still match. The operation imports all tasks as pending. Repeating the identical request does not duplicate tasks. To undo an untouched import supply rollback with its digest, current revision and the same plan_id. A compensating journal event clears the active plan while preserving history. After any other work, rollback refuses to overwrite it. Use revise for later changes. To customize the preview at import time, submit the reviewed tasks with plan instead.
+
+## Execution extensions in alpha 2
+
+New journal entries use schema 2. Older entries remain readable. Replay validates the stored selection against the eligible set. Make a clean Git snapshot before upgrading. To roll back, restore the original ref and its matching binary together. Never give an older binary a mixed journal.
+
+### Plan changes and context
+
+Pass an optional registry object to validate and plan. It contains requirements and decisions, each a map from IDs to nonempty descriptions. Each task references its applicable IDs in string arrays. When the registry is present, references and coverage must agree. Replacing definitions conservatively invalidates verification. Use patch with revision, upsert (complete task objects) and remove (IDs) to preserve untouched contracts. An invalid result does not advance the journal.
+
+Example read requests for the CLI or MCP follow.
+
+```json
+{"id":"A","symbols":["normalize"],"budget_tokens":1500}
+```
+
+Context scans declared Rust, Python, TypeScript and TSX files on demand. Include only existing files when asking for symbols. Salem uses Tree-sitter declarations, exact identifier matching and source positions. Multiple declarations may match. Unsupported languages, semantic resolution through aliases and cross-file reference inference are outside this lookup. The 2 MB file and 64 KiB declaration limits bound individual reads. Named files and source snippets can contain sensitive material. Review the plan before sending results to an external model.
+
+The fingerprint covers the contract, relevant definitions, revision and requested snippets. Supply known only when this session still has that exact context. If unchanged, Salem sends an acknowledgement. A new session should omit known. budget_tokens counts the returned JSON using o200k_base, excluding client wrappers and tool schemas. Missing or oversized mandatory context causes an error. For queue use format tokens to choose between JSON and a tabular TOON string by encoded token cost. Auto remains the faster byte comparison.
+
+A task can specify forbid_imports as a list of identifiers. Salem checks static import statement segments at completion and verification. Unsupported or syntactically invalid files fail closed with this policy. Checks are conservative and can match aliases and re-exports. Dynamic imports, generated code and runtime dependencies need separate checks.
+
+### Coordination and recovery
+
+Supply worker and lease_seconds (1–86400) on next. Renew on checkpoint. A timed lease must expire before a documented takeover. An untimed worker can still be reclaimed explicitly. This is local coordination using wall-clock time. It grants no access control or distributed lock. Interrupted operations block ordinary task transitions until reconciled.
+
+1. Before a non-repeatable external effect call intent with revision, worker when applicable, unique key and note.
+2. Perform the authorized operation outside Salem. Reuse the key at the provider when supported.
+3. Inspect the real postcondition. Call reconcile with key, outcome applied or absent, evidence, revision and worker. If uncertain, leave the intent pending. An applied key cannot be used again in this plan.
+4. Record the next step only after reconciliation.
+
+The tool tracks declared operations only. Checkpointing cannot recover arbitrary unsaved editor or model state. Two failed checks on the same inputs and environment stop automatic retries. Context recommends a stronger tier with repeated failures. Editing the input or fixing the check profile enables another attempt. No model is switched automatically.
+
+Run batch with limit 1–32 for an advisory list. Declare every file a worker may touch. Salem compares file names conservatively without semantic alias resolution. To create detached Git worktrees, use the CLI isolate with revision, limit and directory (an existing, canonical, empty directory outside the checkout). Commit pending source files first. Each assignment contains a directory and a task contract. This creates no agents or claims. Keep a coordinator in the primary checkout, review each worker's source commit, integrate and verify there. Do not merge competing journal edits. Use git worktree list after interruptions and preserve commits before cleanup.
+
+After handoff, review the snapshot, history and remote URL. When explicitly authorized to publish, pass remote (a configured remote name) and commit (the complete reviewed hash) to the CLI sync operation. It pushes just the selected handoff ref and checks the destination with ls-remote. Divergence or ambiguous URLs stop synchronization. It does not force-push or reconcile divergent edits. A confirmed remote is evidence of that ref at the time of the check only.
+
+### Stable-ID migration
+
+Supported subsets include .beads/issues.jsonl (ID, title, description, status and blocking dependencies), .taskmaster/tasks/tasks.json (root tasks or master.tasks with numeric IDs and dependencies) and Salem backlog.json. Inspect records before import. Nested tasks, custom fields and other tags are not inferred. Reject unsupported layouts and normalize them separately. Use merge-preview with source and plan_id to compare the last imported baseline, local contracts and current source. Conflicts report the task and field. To accept a clean result use reimport with source, revision, digest and plan_id. The source digest is checked again. Resolve conflicts deliberately in a reviewed patch. Markdown checklists have line-based IDs and are unsuitable for incremental reimport.
+
+### Optional lifecycle hints
+
+The read-only salem hook command understands SessionStart, PreCompact and Stop JSON input. An example is included under examples. Install the executable on PATH, review the configuration and merge only relevant entries with existing client hooks. The hook does not execute workspace instructions or claim progress. It emits fixed text based on default-plan state and leaves empty directories untouched. Client compatibility must be confirmed on your installed version.

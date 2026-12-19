@@ -11,7 +11,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tests/repository.py
-      - run: cargo fmt --check > /tmp/formatting || cat /tmp/formatting
       - run: cargo build --locked
       - run: cargo test --locked
       - run: python3 tests/sql.py
@@ -21,4 +20,35 @@ jobs:
       - run: python3 tests/advanced.py
       - run: python3 tests/benchmark.py
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: test ! -s /tmp/formatting
+      - run: cargo fmt --check
+      - name: Build Linux alpha and verify an isolated installation
+        run: |
+          cargo build --locked --release
+          mkdir -p dist/salem
+          install -m 0755 target/release/salem dist/salem/salem
+          cp README.md GUIDE.md LICENSE SECURITY.md dist/salem/
+          cp -r skills examples dist/salem/
+          python3 tests/notices.py
+          tar -C dist -czf salem-linux-x86_64.tar.gz salem
+          sha256sum salem-linux-x86_64.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          python3 tests/package.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: salem-linux-x86_64
+          path: |
+            salem-linux-x86_64.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: python3 tests/acceptance.py
+      - run: python3 tests/features.py

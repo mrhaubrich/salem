@@ -51,7 +51,7 @@ pub struct Task {
     #[serde(default)]
     files: Vec<String>,
     #[serde(default)]
-    forbid_imports:Vec<String>,
+    forbid_imports: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     origin: Option<Value>,
 }
@@ -63,7 +63,7 @@ fn unit_effort() -> u32 {
 #[derive(Default, Serialize, Deserialize)]
 pub struct State {
     #[serde(skip)]
-    pub(crate) replay_choice:Option<String>,
+    pub(crate) replay_choice: Option<String>,
     import_base: Vec<Task>,
     registry: Value,
     original: Vec<Task>,
@@ -141,7 +141,12 @@ impl State {
                 "checks require an ID and inputs"
             );
             ensure!(t.effort > 0, "zero effort");
-            ensure!(t.forbid_imports.iter().all(|s|!s.is_empty() && s.chars().all(|c|c.is_alphanumeric() || c=='_')),"expected import identifiers");
+            ensure!(
+                t.forbid_imports
+                    .iter()
+                    .all(|s| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_')),
+                "expected import identifiers"
+            );
             for symbol in &t.provides {
                 ensure!(
                     !symbol.trim().is_empty()
@@ -306,8 +311,16 @@ impl State {
             matches!(encoding, "json" | "toon" | "auto" | "tokens"),
             "unknown encoding"
         );
-        let costs=if encoding=="tokens"{Some((source::tokens(&serde_json::to_string(&toon)?),source::tokens(&serde_json::to_string(&rows)?)))}else{None};
-        let compact = costs.is_some_and(|(a,b)|a<b) || encoding == "toon"
+        let costs = if encoding == "tokens" {
+            Some((
+                source::tokens(&serde_json::to_string(&toon)?),
+                source::tokens(&serde_json::to_string(&rows)?),
+            ))
+        } else {
+            None
+        };
+        let compact = costs.is_some_and(|(a, b)| a < b)
+            || encoding == "toon"
             || (encoding == "auto"
                 && serde_json::to_vec(&toon)?.len() < serde_json::to_vec(&rows)?.len());
         let (format, data) = if compact {
@@ -460,14 +473,15 @@ impl State {
                 if self.active.is_some() {
                     return Ok(());
                 }
-                let (ready,id)=if let Some(selected)=self.replay_choice.take(){
-                    let ready:Vec<String>=self.eligible()?.into_iter().map(|pair|pair.0).collect();
-                    ensure!(ready.contains(&selected),"ineligible saved choice");
-                    (ready,selected)
-                }else{
-                    let ready=self.ready()?;
-                    let id=ready.first().context("no eligible task")?.clone();
-                    (ready,id)
+                let (ready, id) = if let Some(selected) = self.replay_choice.take() {
+                    let ready: Vec<String> =
+                        self.eligible()?.into_iter().map(|pair| pair.0).collect();
+                    ensure!(ready.contains(&selected), "ineligible saved choice");
+                    (ready, selected)
+                } else {
+                    let ready = self.ready()?;
+                    let id = ready.first().context("no eligible task")?.clone();
+                    (ready, id)
                 };
                 for candidate in ready {
                     *self.age.entry(candidate).or_default() += 1;
