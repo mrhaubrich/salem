@@ -73,7 +73,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert skill('install')=='installed'
     assert skill('install')=='unchanged'
     assert skill('remove')=='removed'
-    assert not target.exists()
+    assert not target.parent.exists()
+    target.parent.mkdir()
+    source=pathlib.Path(__file__).resolve().parents[1]/'skills/salem'
+    target.write_bytes((source/'SKILL.md').read_bytes())
+    assert skill('install')=='installed'
+    for rel in ('assets/icon.png','agents/openai.yaml'):
+        assert (target.parent/rel).read_bytes()==(source/rel).read_bytes()
+    icon=target.parent/'assets/icon.png'
+    icon.write_bytes(b'custom')
+    skill('remove',False)
+    skill('install',False)
+    assert target.exists() and icon.read_bytes()==b'custom'
+    icon.unlink()
     skill('install')
     target.write_text('user data')
     skill('remove',False)

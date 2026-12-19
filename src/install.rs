@@ -17,34 +17,75 @@ pub fn skill(base: &Path, remove: bool) -> Result<Value> {
         fs::create_dir_all(base)?;
     }
     ensure!(base.symlink_metadata()?.is_dir(), "unsafe profile");
-    if let Ok(m) = dir.symlink_metadata() {
-        ensure!(m.is_dir(), "unsafe skill directory");
-    } else if !remove {
-        fs::create_dir(&dir)?;
+    let dirs = [dir.clone(), dir.join("agents"), dir.join("assets")];
+    for path in &dirs {
+        match path.symlink_metadata() {
+            Ok(m) => ensure!(m.is_dir(), "unsafe skill directory"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
     }
-    let action = if let Ok(m) = file.symlink_metadata() {
-        ensure!(
-            m.is_file() && fs::read(&file)? == SKILL,
-            "refusing to change a different skill"
-        );
-        if remove {
-            fs::remove_file(&file)?;
-            if dir.read_dir()?.next().is_none() {
-                fs::remove_dir(&dir)?;
+    let files = [
+        (
+            dir.join("assets/icon.png"),
+            include_bytes!("../skills/salem/assets/icon.png").as_slice(),
+        ),
+        (
+            dir.join("agents/openai.yaml"),
+            include_bytes!("../skills/salem/agents/openai.yaml").as_slice(),
+        ),
+        (file.clone(), SKILL),
+    ];
+    let mut changes = Vec::new();
+    for (path, data) in files {
+        match path.symlink_metadata() {
+            Ok(m) => {
+                ensure!(
+                    m.is_file() && fs::read(&path)? == data,
+                    "refusing to change a different skill"
+                );
+                if remove {
+                    changes.push((path, data));
+                }
             }
-            "removed"
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !remove {
+                    changes.push((path, data));
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let action = if changes.is_empty() {
+        if remove {
+            "absent"
         } else {
             "unchanged"
         }
     } else if remove {
-        "absent"
+        for (path, _) in changes.into_iter().rev() {
+            fs::remove_file(&path)?;
+            let parent = path.parent().unwrap();
+            if parent != dir && parent.read_dir()?.next().is_none() {
+                fs::remove_dir(parent)?;
+            }
+        }
+        if dir.read_dir()?.next().is_none() {
+            fs::remove_dir(&dir)?;
+        }
+        "removed"
     } else {
-        let mut out = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&file)?;
-        out.write_all(SKILL)?;
-        out.sync_all()?;
+        for path in dirs {
+            fs::create_dir_all(path)?;
+        }
+        for (path, data) in changes {
+            let mut out = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
+            out.write_all(data)?;
+            out.sync_all()?;
+        }
         "installed"
     };
     Ok(json!({"action":action,"path":file}))

@@ -1,6 +1,14 @@
+<p align="center">
+  <img src="skills/salem/assets/icon.png" width="180" alt="Salem, a black cat wearing a green and red bandana">
+</p>
+
 # Salem
 
 VCS-independent planning for coding agents · Apache-2.0 · Rust alpha 3
+
+The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
+
+Salem helps coding agents plan tasks, track dependencies, and pick up where they left off. It runs locally, with or without Git.
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
@@ -50,7 +58,11 @@ Open the [Alpha 3 release](https://github.com/mrhaubrich/salem/releases/tag/v0.1
 
 Compare the archive digest with its exact entry in `SHA256SUMS` using `shasum -a 256 <archive>` on macOS, `sha256sum <archive>` on Linux or `Get-FileHash -Algorithm SHA256 <archive>` in PowerShell. For provenance verification run `gh attestation verify <archive> --repo mrhaubrich/salem --signer-workflow mrhaubrich/salem/.github/workflows/check.yml`. GitHub provenance and operating-system code signing are separate. These packages do not include Apple notarization or Windows Authenticode signatures.
 
-Extract the archive. Copy the executable inside the `salem` folder to a directory on PATH. Alternatively, point the installer at the directory containing the downloaded archive and checksums with `SALEM_RELEASE_DIR` or `-ReleaseDir`. Run `salem --version` and `salem status` in your project. See the [operator guide](GUIDE.md) to connect your agent.
+Extract the archive. Copy the executable inside the `salem` folder to a directory on PATH. Alternatively, point the installer at the directory containing the downloaded archive and checksums with `SALEM_RELEASE_DIR` or `-ReleaseDir`. Run `salem --version` and `salem status` in your project. The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
+
+Salem helps coding agents plan tasks, track dependencies, and pick up where they left off. It runs locally, with or without Git.
+
+See the [operator guide](GUIDE.md) to connect your agent.
 
 To uninstall, remove the installed executable and any PATH entry you added. Preserve your project journal. For rollback, restore the previous binary and matching journal backup together.
 
