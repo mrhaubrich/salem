@@ -27,6 +27,16 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
     paths.sort();
     let mut fingerprint = blake3::Hasher::new();
     fingerprint.update(b"salem/cache/4");
+    let mut snapshot = if cache
+        .parent()
+        .unwrap()
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_dir())
+    {
+        crate::cache::load(cache).ok()
+    } else {
+        None
+    };
     let mut records = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         ensure!(
@@ -37,17 +47,12 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         let bytes = fs::read(&path)?;
         fingerprint.update(blake3::hash(&bytes).as_bytes());
         records.push((path, bytes));
-    }
-    if cache
-        .parent()
-        .unwrap()
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_dir())
-    {
-        if let Ok(hit) = crate::cache::load(cache, fingerprint.finalize().to_hex().as_str()) {
-            if hit.revision == records.len() {
-                return Ok((hit, fingerprint));
-            }
+        // Only reuse a snapshot after hashing its entire journal prefix.
+        if snapshot.as_ref().is_some_and(|(key, hit)| {
+            hit.revision == index + 1 && fingerprint.finalize().to_hex().as_str() == key
+        }) {
+            state = snapshot.take().unwrap().1;
+            records.clear();
         }
     }
     for (path, bytes) in records {

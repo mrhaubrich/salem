@@ -88,21 +88,84 @@ pub fn create(base: &Path, dir: &Path, id: &str, args: &Value, state: &State) ->
     let index = TemporaryIndex(temporary);
     let staged = |a: &[&str]| exec(a, Some(&index.0));
     staged(&["read-tree", parent])?;
+    let deleted: Vec<String> = match args.get("delete") {
+        Some(value) => serde_json::from_value(value.clone())?,
+        None => Vec::new(),
+    };
+    for (i, name) in deleted.iter().enumerate() {
+        ensure!(
+            names.contains(name) && !deleted[..i].contains(name),
+            "delete must be a unique subset of files"
+        );
+    }
     for name in names {
-        scoped(base, &name)?;
+        let remove = deleted.contains(&name);
+        if remove {
+            let path = Path::new(&name);
+            ensure!(
+                path.components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_)))
+                    && !path.starts_with(".git")
+                    && !path.starts_with(".salem")
+                    && base.join(path)
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+                "delete requires a missing relative file"
+            );
+            let entry = run(&["ls-tree", parent, "--", &name])?;
+            let tracked = if entry.is_empty() {
+                run(&["ls-tree", &head, "--", &name])?
+            } else {
+                entry
+            };
+            ensure!(
+                tracked.starts_with("100644 blob ") || tracked.starts_with("100755 blob "),
+                "delete requires a tracked regular file"
+            );
+        } else {
+            scoped(base, &name)?;
+        }
         ensure!(
             run(&["diff", "--cached", "--name-only", "--", &name])?.is_empty(),
             "mixed staged edits in scope"
         );
-        staged(&["add", "--", &name])?;
+        if remove {
+            staged(&["update-index", "--force-remove", "--", &name])?;
+        } else {
+            staged(&["add", "--", &name])?;
+        }
     }
     let relative = dir
         .strip_prefix(base)?
         .to_str()
         .context("non UTF-8 journal path")?;
-    for number in 1..=state.revision {
-        staged(&["add", "--", &format!("{relative}/{number:08}.json")])?;
+    let events: Vec<_> = (1..=state.revision)
+        .map(|n| format!("{relative}/{n:08}.json"))
+        .collect();
+    let prior = run(&["ls-tree", "-r", "--name-only", parent, "--", relative])?;
+    ensure!(
+        prior.lines().zip(&events).all(|(a, b)| a == b) && prior.lines().count() <= events.len(),
+        "checkpoint journal is ahead or inconsistent"
+    );
+    for chunk in events.chunks(256) {
+        let mut args = vec!["add", "--"];
+        args.extend(chunk.iter().map(String::as_str));
+        staged(&args)?;
     }
+    ensure!(
+        staged(&[
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--diff-filter=a",
+            "--name-only",
+            parent,
+            "--",
+            relative
+        ])?
+        .is_empty(),
+        "checkpoint journal diverged"
+    );
     let tree = staged(&["write-tree"])?;
     let commit =
         if !previous.is_empty() && run(&["rev-parse", &format!("{previous}^{{tree}}")])? == tree {

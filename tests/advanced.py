@@ -168,3 +168,49 @@ with tempfile.TemporaryDirectory() as d:
     first.write_text(first.read_text().replace('"schema":1','"schema":1,"schema":1'))
     run('status',True)
 print('alpha 1 replay, append and integrity checks passed')
+
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d)
+    git('init','-q','-b','main')
+    git('config','user.name','Test')
+    git('config','user.email','test@example.invalid')
+    old=root/'old.txt'
+    old.write_text('tracked')
+    git('add','old.txt')
+    git('commit','-qm','base')
+    files=['old.txt','new.txt']
+    run('plan',revision=0,tasks=[task('A',files=files)])
+    cache=root/'.salem/cache/default.sqlite3'
+    prefix=cache.read_bytes()
+    run('next',revision=1)
+    cache.write_bytes(prefix)
+    assert run('status')['active']['id']=='A'
+    first=root/'.salem/events/00000001.json'
+    original=first.read_bytes()
+    first.write_bytes(original.replace(b'Implement A',b'Implement B'))
+    run('status',True)
+    first.write_bytes(original)
+    old.unlink()
+    (root/'new.txt').write_text('new')
+    (root/'other').write_text('staged')
+    git('add','other')
+    index=git('write-tree')
+    args=dict(revision=2,files=files)
+    run('handoff',True,**args)
+    for invalid in [['other'],['new.txt'],['old.txt','old.txt']]:
+        run('handoff',True,delete=invalid,**args)
+    args['delete']=['old.txt']
+    a=run('handoff',**args)
+    assert not git('ls-tree',a['commit'],'old.txt')
+    assert git('show',a['commit']+':new.txt')=='new'
+    assert git('write-tree')==index and git('show','HEAD:old.txt')=='tracked'
+    assert run('handoff',**args)['commit']==a['commit']
+    run('checkpoint',revision=2,step=1,note='saved')
+    b=run('handoff',**(args|dict(revision=3)))
+    last=root/'.salem/events/00000003.json'
+    last.unlink()
+    run('handoff',True,**args)
+    run('checkpoint',revision=2,step=1,note='diverged')
+    run('handoff',True,**(args|dict(revision=3)))
+    assert git('rev-parse',a['reference'])==b['commit']
+print('prefix replay, scoped deletion, stale and divergent handoff checks passed')

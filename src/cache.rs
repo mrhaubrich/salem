@@ -3,19 +3,19 @@ use anyhow::{ensure, Result};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
-pub fn load(path: &Path, key: &str) -> Result<State> {
+pub fn load(path: &Path) -> Result<(String, State)> {
     ensure!(path.symlink_metadata()?.is_file(), "unsafe cache");
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let (bytes, hash): (Vec<u8>, String) = db.query_row(
-        "SELECT data,digest FROM snapshot WHERE fingerprint=?1",
-        [key],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+    let (bytes, hash, key): (Vec<u8>, String, String) = db.query_row(
+        "SELECT data,digest,fingerprint FROM snapshot WHERE id=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     ensure!(
         blake3::hash(&bytes).to_hex().as_str() == hash,
         "corrupt snapshot"
     );
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok((key, serde_json::from_slice(&bytes)?))
 }
 
 pub fn save(path: &Path, key: &str, state: &State) -> Result<()> {
