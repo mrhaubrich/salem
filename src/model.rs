@@ -276,3 +276,44 @@ impl State {
             "states":self.status}))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(id: &str) -> Value {
+        json!({"id":id, "phase":"foundation", "objective":"Implement contract",
+               "acceptance":"All contract tests pass", "steps":["Run tests"],
+               "requires":[], "importance":3, "difficulty":2})
+    }
+
+    #[test]
+    fn planned_symbols_create_edges_and_cycles_are_rejected() {
+        let mut producer = task("P");
+        let mut consumer = task("C");
+        producer["provides"] = json!(["Render"]);
+        consumer["uses"] = json!(["Render"]);
+        let plan = json!({"revision":0,"tasks":[consumer,producer]});
+        let mut s = State::default();
+        s.apply("plan", &plan).unwrap();
+        assert_eq!(s.ready().unwrap(), vec!["P"]);
+        producer["requires"] = json!(["C"]);
+        let cycle = json!({"revision":0,"tasks":[consumer,producer]});
+        assert!(State::default().apply("plan", &cycle).is_err());
+    }
+
+    #[test]
+    fn a_report_is_not_verification() {
+        let mut s = State::default();
+        s.apply("plan", &json!({"revision":0,"tasks":[task("A")]})).unwrap();
+        s.apply("next", &json!({"revision":1})).unwrap();
+        let step = json!({"revision":2,"operation_id":"first","step":1,"note":"done"});
+        s.apply("checkpoint", &step).unwrap();
+        s.apply("checkpoint", &step).unwrap();
+        assert_eq!(s.revision, 3);
+        s.apply("complete", &json!({"revision":3,"evidence":"log"})).unwrap();
+        assert_eq!(s.summary().unwrap()["complete"], false);
+        s.apply("verify", &json!({"revision":4,"id":"A","evidence":"reviewed"})).unwrap();
+        assert_eq!(s.summary().unwrap()["complete"], true);
+    }
+}
