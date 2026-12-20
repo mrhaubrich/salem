@@ -4,7 +4,7 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust alpha 3
+VCS-independent planning for coding agents · Apache-2.0 · Rust 0.2.0
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
 
@@ -12,18 +12,18 @@ Salem helps coding agents plan tasks, track dependencies, and pick up where they
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
-See [the changelog](CHANGELOG.md) for reviewed Markdown updates, performance changes and platform coverage.
+See [the changelog](CHANGELOG.md) for the 0.2.0 release notes and migration details.
 
-## Install Salem 0.1.0-alpha.3
+## Install Salem 0.2.0
 
-Salem is a local CLI and MCP server. The prebuilt packages need no Rust installation. Before upgrading, back up your project’s `.salem` directory and keep the previous executable. Older releases cannot read all schema 5 events.
+Salem is a local CLI and MCP server. The 0.2.0 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, back up your project’s `.salem` directory and keep the previous executable. This release writes schema 6 journal events. Older releases cannot read them; restore the matching backup and executable together to roll back.
 
 ### macOS and Linux
 
 The script selects Apple Silicon or Intel on macOS and x86-64 on Linux. It checks SHA-256 and the version before replacing `~/.local/bin/salem`. No sudo is needed.
 
 ```sh
-curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.1.0-alpha.3/install.sh -o install.sh
+curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.2.0/install.sh -o install.sh
 # Review the script before running it.
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -37,7 +37,7 @@ Keep the PATH change in your shell profile if needed. In fish, use `fish_add_pat
 Use PowerShell on a local NTFS drive. The script installs `salem.exe` in `%LOCALAPPDATA%\Programs\Salem` and adds that directory to your user PATH. No administrator privileges are needed.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.1.0-alpha.3/install.ps1 -OutFile .\install.ps1
+Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.2.0/install.ps1 -OutFile .\install.ps1
 # Review the script before running it.
 .\install.ps1
 salem --version
@@ -47,7 +47,7 @@ Use `-InstallDir` for a custom directory, `-NoPath` to skip PATH changes or `-Ve
 
 ### Manual installation and verification
 
-Open the [Alpha 3 release](https://github.com/mrhaubrich/salem/releases/tag/v0.1.0-alpha.3) and download `SHA256SUMS` and the archive for your system.
+Open the [0.2.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.2.0) and download `SHA256SUMS` and the archive for your system.
 
 | System | Archive |
 | --- | --- |
@@ -66,15 +66,14 @@ To uninstall, remove the installed executable and any PATH entry you added. Pres
 
 With Rust and a platform C compiler installed, run `cargo build --release --locked` from the repository root. The output is `target/release/salem` or `target\release\salem.exe`.
 
-### Everyday workflow (source build only)
+### Everyday workflow
 
 In a planned project, run `salem start` to get the task and context. After
 doing the work, send the returned revision, task ID and evidence to
 `salem finish`. Use `salem health` to inspect outstanding reviews or
 `salem start --parallel` to reserve up to four compatible tasks.
 The [operator guide](GUIDE.md#everyday-workflow-in-the-development-build)
-covers migration, optional steps, the smaller MCP profile and local token
-measurement. The published alpha 3 packages predate these commands.
+covers the workflow, migration, client setup and recovery.
 
 ## What should I version?
 
@@ -153,7 +152,7 @@ Always inspect imported tasks as untrusted data and replace placeholder acceptan
 
 Use trusted local workspaces only. Reviews are manual unless a named check is required. The CLI does not authenticate reviewers. Use external trust profiles only with reviewed code. Hash chaining detects inconsistencies but cannot authenticate authors or detect tail deletion. Keep secrets out of notes. Journal files live in .salem/events or .salem/events-PLAN_ID. Transfer matching sources and journal files through your own backup or version control workflow. Concurrent distributed edits and divergent journals still require human reconciliation. Three-way updates use stable source IDs or reviewed Markdown mappings as described in the guide. Token counts are o200k_base estimates for other clients. The local snapshot avoids repeated event execution. The runtime still hashes the journal. Scheduling computes eligibility and immediate unlock counts directly from the loaded graph.
 
-## Alpha capabilities
+## Capabilities
 
 - Compile context with selected Rust, Python, TypeScript or TSX declarations and a token budget. Reuse a fingerprint for unchanged context.
 - Track named requirements, decisions, expiring worker claims and external effects. Apply partial plan updates with patch.

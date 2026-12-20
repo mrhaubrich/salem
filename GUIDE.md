@@ -214,7 +214,16 @@ Repeat the preview after any change. A review token checks consistency and does 
 
 ## Upgrade and recovery
 
-Stop writers. Back up the entire project including .salem, untracked files and the previous executable in a separate location. Record status for each plan. Verify the package checksum and run the new executable with --version and status on a disposable copy before switching PATH. Compare active tasks, progress and revisions. No journal conversion is required for Alpha 2. To revert, stop writers again, keep the newer tree separately, restore the backup and old executable together, and compare status. Reconcile later edits separately. The rollback command only undoes an untouched import.
+Before moving from alpha 3 to 0.2.0, stop writers and back up the entire
+project, including `.salem`, untracked files and the alpha 3 executable, in a
+separate location. Record status for each plan. Verify the package checksum
+and run the new executable with `--version` and `status` on a disposable copy
+before switching PATH. Compare active tasks, progress and revisions. No
+journal conversion is required. Schema 6 events written by 0.2.0 are not
+readable by alpha 3 or older binaries. To roll back, stop writers, preserve
+the newer tree separately, restore the backup and alpha 3 executable together,
+and compare status. Reconcile later edits separately. The rollback command
+only undoes an untouched import.
 
 To uninstall, remove any installed client integrations and run salem remove-skill with the original absolute skills directory before removing the installed executable. Keep .salem for recovery.
 

@@ -1,5 +1,21 @@
 # Salem changelog
 
+## 0.2.0
+
+- Add the atomic everyday workflow: start or resume work, record progress, finish tasks and inspect health in compact CLI and MCP replies. Retain legacy commands for existing clients and scripts.
+- Reuse session context across unrelated revisions, support incremental context replies, and bound cached token counting.
+- Detect declaration and body changes, trace affected consumers and focus review questions on impacted work.
+- Add minimal task drafts with deterministic defaults and effective dependency handling.
+- Suggest model tiers from host capabilities. Salem does not select or dispatch a model.
+- Bound larger replay, scheduling, source scan and memory workloads.
+- Journal events can use schema 6. Back up `.salem` and keep the matching previous executable before upgrading; older releases cannot read schema 6 events. See [upgrade and recovery](GUIDE.md#upgrade-and-recovery).
+
+### Migration from 0.1.0-alpha.3
+
+No journal conversion is required. Keep the whole journal and matching source files together. Once 0.2.0 writes a schema 6 event, an alpha 3 binary cannot safely use that journal. For rollback, stop writers and restore the pre-upgrade journal backup with the alpha 3 executable. Keep later work aside for deliberate reconciliation.
+
+The workflow commands are additive; the legacy CLI and existing plans remain available. Update the binary on every writer before using schema 6 features. Review the operator guide for the current workflow and client compatibility details.
+
 ## 0.1.0-alpha.3
 
 - Install on Linux x86-64, macOS Intel and Apple Silicon, or Windows x64. User-local installers check the package digest and version.

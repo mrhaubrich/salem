@@ -1,6 +1,7 @@
 use crate::model::State;
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -12,7 +13,21 @@ fn check_dir(p: &Path) -> Result<()> {
 }
 
 fn hash(v: &Value) -> String {
-    blake3::hash(v.to_string().as_bytes()).to_hex().to_string()
+    struct HashWriter<'a>(&'a mut blake3::Hasher);
+    impl Write for HashWriter<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.update(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut hasher = blake3::Hasher::new();
+    serde_json::to_writer(&mut HashWriter(&mut hasher), v)
+        .expect("serializing a JSON value cannot fail");
+    hasher.finalize().to_hex().to_string()
 }
 
 fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
@@ -243,20 +258,20 @@ pub(crate) fn run_controlled(
     } else {
         root.join(format!("events-{id}"))
     };
-    let mut input = args.clone();
+    let mut input = Cow::Borrowed(args);
     if op == "plan" && input.get("policy").is_none() {
         let config = root.join("config.toml");
         if let Ok(meta) = config.symlink_metadata() {
             ensure!(meta.is_file(), "invalid project config");
             let settings: toml::Value = toml::from_str(&fs::read_to_string(config)?)?;
             if let Some(policy) = settings.get("policy") {
-                input["policy"] = json!(policy
+                input.to_mut()["policy"] = json!(policy
                     .as_str()
                     .ok_or_else(|| anyhow::anyhow!("expected policy string"))?);
             }
         }
     }
-    let args = &input;
+    let args = input.as_ref();
     if !root.try_exists()? {
         ensure!(fs::symlink_metadata(root).is_err(), "unsafe root");
         if op == "health" {
@@ -350,7 +365,7 @@ pub(crate) fn run_controlled(
     let everyday = matches!(op, "start" | "wave" | "finish" | "progress");
     let starting = op == "start";
     let wave = op == "wave";
-    let mut request = args.clone();
+    let mut request = Cow::Borrowed(args);
     let mut receipt_key = None;
     if everyday {
         if args.get("operation_id").is_some() {
@@ -372,7 +387,7 @@ pub(crate) fn run_controlled(
             receipt_key = Some(key);
         }
         if (starting || wave) && args.get("revision").is_none() {
-            request["revision"] = json!(before);
+            request.to_mut()["revision"] = json!(before);
         }
         ensure!(request["revision"] == before, "revision mismatch");
         if starting || wave {
@@ -400,8 +415,9 @@ pub(crate) fn run_controlled(
                     args.get("worker").is_none_or(Value::is_string),
                     "invalid worker"
                 );
-                let ids = state.inspect("batch", &request)?["ids"].clone();
-                if ids == json!([]) {
+                let batch = state.inspect("batch", &request)?;
+                let ids = batch["ids"].as_array().unwrap();
+                if ids.is_empty() {
                     return Ok(
                         json!({"revision":before,"assignments":[],"required_action":"declare disjoint file scopes"}),
                     );
@@ -411,11 +427,11 @@ pub(crate) fn run_controlled(
                     .and_then(Value::as_str)
                     .unwrap_or("worker");
                 ensure!(!owner.trim().is_empty(), "missing worker");
-                request["grants"]=Value::Array(ids.as_array().unwrap().iter().enumerate().map(|(i,id)|json!({"id":id,"worker":format!("{}-{}",owner,i+1),"lease_seconds":args.get("lease_seconds").cloned().unwrap_or(json!(1800))})).collect());
+                request.to_mut()["grants"] = Value::Array(ids.iter().enumerate().map(|(i, id)| json!({"id":id,"worker":format!("{}-{}",owner,i+1),"lease_seconds":args.get("lease_seconds").cloned().unwrap_or(json!(1800))})).collect());
             }
         }
     }
-    let args = &request;
+    let args = request.as_ref();
     let op = if starting {
         "next"
     } else if wave {
@@ -606,12 +622,17 @@ pub(crate) fn run_controlled(
     if !analysis.is_null()
         && (analysis["changes"] != json!([]) || analysis.get("unassigned").is_some())
     {
+        let object = analysis.as_object_mut().unwrap();
+        let stamps = object.remove("stamps");
+        let inventory = object.remove("inventory");
         result["replan"] = analysis.clone();
-        result["replan"].as_object_mut().unwrap().remove("stamps");
-        result["replan"]
-            .as_object_mut()
-            .unwrap()
-            .remove("inventory");
+        let object = analysis.as_object_mut().unwrap();
+        if let Some(stamps) = stamps {
+            object.insert("stamps".into(), stamps);
+        }
+        if let Some(inventory) = inventory {
+            object.insert("inventory".into(), inventory);
+        }
     }
     let selected = result["active"]["id"].clone();
     if everyday {
@@ -635,8 +656,13 @@ pub(crate) fn run_controlled(
         }
         if let Some(key) = receipt_key {
             body["request_key"] = json!(key);
+            let snapshot = result
+                .as_object_mut()
+                .and_then(|object| object.remove("snapshot"));
             body["receipt"] = result.clone();
-            body["receipt"].as_object_mut().unwrap().remove("snapshot");
+            if let Some(snapshot) = snapshot {
+                result["snapshot"] = snapshot;
+            }
         }
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));

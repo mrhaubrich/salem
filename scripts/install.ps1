@@ -6,7 +6,7 @@ param(
     [switch]$NoPath
 )
 $ErrorActionPreference = 'Stop'
-$version = '0.1.0-alpha.3'
+$version = '0.2.0'
 $repo = 'mrhaubrich/salem'
 $name = 'salem-windows-x86_64.zip'
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Salem requires 64-bit Windows.' }

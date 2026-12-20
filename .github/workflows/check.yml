@@ -6,7 +6,7 @@ on:
     inputs:
       publish:
         type: boolean
-        description: Publish the tested Alpha 3 prerelease
+        description: Publish the tested stable release
         default: false
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
       - run: python3 tests/benchmark.py
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo fmt --check
-      - name: Build Linux alpha and verify an isolated installation
+      - name: Build Linux release and verify an isolated installation
         run: |
           export RUSTFLAGS="--remap-path-prefix=$HOME=/build/home --remap-path-prefix=$PWD=/build/salem"
           export CFLAGS="-ffile-prefix-map=$HOME=/build/home -ffile-prefix-map=$PWD=/build/salem"
@@ -65,9 +65,9 @@ jobs:
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
-          base=5f2362f8aa52cfdbf6c494954651f25dd6b25c93
+          base=5339de7504de8150c52c4cea3502d3d4d2e34afa
           if [ "$(git rev-parse --show-object-format)" = sha256 ]; then
-            base=4beb0bb1f1885d6133bc1cc473f7d551ef039f12346e060f793551b367b2a79c
+            base=43cb8e8f79732bc0fdb18990a8ffecaddb88f072ecee0720d89cee1b10b1a8d2
           fi
           git archive "$base" | tar -x -C "$prior"
           cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
@@ -132,7 +132,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && startsWith(github.event.head_commit.message, 'T27 T28: publish v0.1.0-alpha.3')) ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'T46: publish v0.2.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -167,10 +167,10 @@ jobs:
       - uses: actions/attest@v4
         with:
           subject-path: 'release/*'
-      - name: Publish prerelease
+      - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.1.0-alpha.3 release/* --target "$GITHUB_SHA" --prerelease \
-            --title "Salem 0.1.0-alpha.3" \
+          gh release create v0.2.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.2.0" \
             --notes "Linux x86-64, macOS Apple Silicon and Intel, Windows x64. See README.md for installation and CHANGELOG.md for upgrade notes. Back up .salem before upgrading."

@@ -78,6 +78,11 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
+    assert version == '0.2.0'
+    lock = tomllib.loads(Path('Cargo.lock').read_text())
+    assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
+    assert f'version={version}' in Path('scripts/install.sh').read_text()
+    assert f"$version = '{version}'" in Path('scripts/install.ps1').read_text()
     assert subprocess.check_output([binary, '--version'], cwd=tmp, text=True).strip() == 'salem ' + version
     init = json.dumps(dict(jsonrpc='2.0', id=1, method='initialize', params={}))
     reply = subprocess.check_output([binary, 'mcp'], cwd=tmp, input=init+'\n', text=True)
