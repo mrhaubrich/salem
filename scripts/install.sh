@@ -1,7 +1,7 @@
 #!/bin/sh
 # Download a pinned Salem release, or use an already downloaded release directory.
 set -eu
-version=0.2.0
+version=0.2.1
 repo=mrhaubrich/salem
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) platform=linux-x86_64 ;;
@@ -51,3 +51,50 @@ mv -f "$stage" "$dest/salem"
 stage=
 printf 'Installed Salem %s in %s\n' "$version" "$dest"
 case ":$PATH:" in *":$dest:"*) ;; *) printf 'Add %s to your PATH.\n' "$dest" ;; esac
+
+# Only consider existing user profiles. Never search a checkout for configuration.
+if [ "${SALEM_NO_AGENTS:-0}" = 1 ]; then
+  echo 'Agent setup skipped.'
+  exit 0
+fi
+detected=0
+setup_agent() {
+  agent=$1 profile=$2 config=$3 skills=$4
+  [ -d "$profile" ] || return 0
+  detected=1
+  case "$profile" in /*) ;; *) echo "$agent skipped (relative profile)"; return 0 ;; esac
+  if [ "$(cd -P "$profile" && pwd -P)" != "$profile" ]; then
+    echo "$agent skipped (noncanonical profile): $profile"
+    return 0
+  fi
+  if [ -L "${skills%/*}" ]; then
+    echo "$agent skill skipped (linked directory): $skills"
+  elif result=$("$dest/salem" install-skill "$skills" 2>&1); then
+    case "$result" in
+      *'"action":"unchanged"'*) action=unchanged ;;
+      *) action=installed ;;
+    esac
+    printf '%s skill %s: %s/salem/SKILL.md\n' "$agent" "$action" "$skills"
+  else
+    echo "$agent skill skipped (check existing files or permissions): $skills"
+  fi
+  if [ "$agent" = opencode ] && [ -e "$profile/opencode.jsonc" ]; then
+    echo "$agent MCP skipped (JSONC profile): $profile/opencode.jsonc"
+  elif result=$("$dest/salem" client "$agent" install "$config" 2>&1); then
+    echo "$agent MCP installed: $config"
+  elif printf '%s\n' "$result" | grep -Eq 'Error: (Salem already configured|existing or incompatible mcp_servers entry)$'; then
+    echo "$agent MCP preserved (existing or incompatible entry): $config"
+  else
+    echo "$agent MCP skipped (check configuration, backup or permissions): $config"
+  fi
+}
+codex=${CODEX_HOME:-"$HOME/.codex"}
+xdg=${XDG_CONFIG_HOME:-"$HOME/.config"}
+code="$xdg/Code/User"
+if [ "$(uname -s)" = Darwin ]; then code="$HOME/Library/Application Support/Code/User"; fi
+setup_agent codex "$codex" "$codex/config.toml" "$HOME/.agents/skills"
+setup_agent claude "$HOME/.claude" "$HOME/.claude.json" "$HOME/.claude/skills"
+setup_agent copilot "$HOME/.copilot" "$HOME/.copilot/mcp-config.json" "$HOME/.copilot/skills"
+setup_agent vscode "$code" "$code/mcp.json" "$HOME/.agents/skills"
+setup_agent opencode "$xdg/opencode" "$xdg/opencode/opencode.json" "$xdg/opencode/skills"
+if [ "$detected" = 0 ]; then echo 'No supported agent profiles detected.'; fi

@@ -1,5 +1,9 @@
 # Salem changelog
 
+## 0.2.1
+
+- Install the Salem skill and register MCP for detected Codex, Claude Code, Copilot CLI, VS Code and OpenCode profiles. Report results in the terminal and preserve existing entries. Set `SALEM_NO_AGENTS=1` or pass `-NoAgents` to skip agent setup.
+
 ## 0.2.0
 
 - Add the atomic everyday workflow: start or resume work, record progress, finish tasks and inspect health in compact CLI and MCP replies. Retain legacy commands for existing clients and scripts.

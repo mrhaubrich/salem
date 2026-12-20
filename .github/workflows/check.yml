@@ -132,7 +132,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'T46: publish v0.2.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'T47: publish v0.2.1') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -171,6 +171,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.2.0" \
-            --notes "Linux x86-64, macOS Apple Silicon and Intel, Windows x64. See README.md for installation and CHANGELOG.md for upgrade notes. Back up .salem before upgrading."
+          gh release create v0.2.1 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.2.1" \
+            --notes "Installers now set up the Salem skill and MCP for detected agents and report results in the terminal. Set SALEM_NO_AGENTS=1 for CLI only. Linux x86-64, macOS Apple Silicon and Intel, Windows x64. See README.md for installation and CHANGELOG.md for upgrade notes. Back up .salem before upgrading."

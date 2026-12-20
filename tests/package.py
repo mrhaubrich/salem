@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
-    assert version == '0.2.0'
+    assert version == '0.2.1'
     lock = tomllib.loads(Path('Cargo.lock').read_text())
     assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
     assert f'version={version}' in Path('scripts/install.sh').read_text()
@@ -145,12 +145,52 @@ with tempfile.TemporaryDirectory() as tmp:
     dest = Path(tmp)/'installed tools'
     shutil.copy2(archive, local)
     shutil.copy2(checksums, local)
-    env = os.environ | {'SALEM_RELEASE_DIR':str(local), 'SALEM_INSTALL_DIR':str(dest)}
+    # Never let the installer discover the developer's actual agent profiles.
+    home = (Path(tmp)/'installer home').resolve()
+    home.mkdir()
+    env = os.environ | dict(SALEM_RELEASE_DIR=str(local), SALEM_INSTALL_DIR=str(dest),
+                            HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(home/'.codex'),
+                            XDG_CONFIG_HOME=str(home/'.config'), APPDATA=str(home/'AppData'))
+
     install = (['pwsh', '-NoProfile', '-File', 'scripts/install.ps1', '-InstallDir', str(dest),
                 '-ReleaseDir', str(local), '-NoPath'] if windows else ['sh', 'scripts/install.sh'])
-    for _ in range(2):
-        subprocess.run(install, check=True, env=env)
+    def setup(**extra):
+        return subprocess.check_output(install, env=env | {'SALEM_NO_AGENTS':'0'} | extra, text=True)
+
+    assert 'No supported agent profiles' in setup()
+    code = home/('AppData' if windows else 'Library/Application Support' if system == 'macos' else '.config')/'Code/User'
+    profiles = {
+        'codex': (home/'.codex', home/'.codex/config.toml', 'mcp_servers'),
+        'claude': (home/'.claude', home/'.claude.json', 'mcpServers'),
+        'copilot': (home/'.copilot', home/'.copilot/mcp-config.json', 'mcpServers'),
+        'vscode': (code, code/'mcp.json', 'servers'),
+        'opencode': (home/'.config/opencode', home/'.config/opencode/opencode.json', 'mcp'),
+    }
+    for folder, config, key in profiles.values():
+        folder.mkdir(parents=True)
+    codex = profiles['codex'][1]
+    codex.write_text('title = "private fixture"\n')
+    assert 'Agent setup skipped' in setup(SALEM_NO_AGENTS='1')
+    assert not (home/'.agents').exists() and 'salem' not in codex.read_text()
+    for attempt in range(2):
+        output = setup()
+        assert 'private fixture' not in output
         assert digest(dest/exe) == digest(binary)
+        for agent, (folder, config, key) in profiles.items():
+            expected = 'preserved' if attempt else 'installed'
+            assert f'{agent} MCP {expected}' in output, output
+            data = (tomllib if agent == 'codex' else json).loads(config.read_text())
+            command = data[key]['salem']['command']
+            assert Path(command[0] if isinstance(command, list) else command).samefile(dest/exe)
+            skill = (home/'.agents' if agent in ('codex','vscode') else folder)/'skills/salem/SKILL.md'
+            assert skill.is_file() and f'{agent} skill ' in output
+        assert 'private fixture' in codex.read_text()
+    skill.write_text('custom')
+    profiles['claude'][1].write_text('{bad private fixture')
+    output = setup()
+    assert 'opencode skill skipped' in output and skill.read_text() == 'custom'
+    assert 'claude MCP skipped' in output and 'private fixture' not in output
+    assert profiles['claude'][1].read_text() == '{bad private fixture'
     with (local/archive.name).open('ab') as stream:
         stream.write(b'corrupt')
     bad = subprocess.run(install, env=env, capture_output=True, text=True)

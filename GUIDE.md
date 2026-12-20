@@ -4,7 +4,25 @@
 
 Build with `cargo build --release --locked` on Linux. Put the binary in its permanent location before generating a client entry. Choose an existing private configuration directory. Run `salem client codex preview /absolute/path/config.toml`. Review the entry and backup location. Use the same command with `install` or `remove`. The installer creates an external recovery backup under ~/.local/state/salem/backups, keeps unrelated settings and refuses to overwrite an existing entry or undo later edits. Recovery copies can contain private settings. Keep this directory private. Configurations must be valid TOML for codex or strict JSON for claude, copilot, vscode and opencode. JSON comments and trailing commas are unsupported. Never point the installer at an untrusted profile.
 
-Install the skill separately with `salem install-skill /absolute/path/to/skills`. Verify the MCP process runs from the selected checkout. Restart the client and inspect status before editing. The host suite uses disposable profiles. It checks Codex CLI discovery when installed and exercises MCP resume directly via the configured command. Other profile fixtures do not establish that a client launched successfully. Using the CLI directly is always possible.
+### Installer agent setup
+
+The repository installers check for these existing user directories. They skip absent profiles and never search the current project for agent settings.
+
+| Agent | Profile | MCP file | Skill root |
+| --- | --- | --- | --- |
+| Codex | `~/.codex` or `CODEX_HOME` | `config.toml` in profile | `~/.agents/skills` |
+| Claude Code | `~/.claude` | `~/.claude.json` | `~/.claude/skills` |
+| Copilot CLI | `~/.copilot` | `mcp-config.json` in profile | `~/.copilot/skills` |
+| VS Code | `Code/User` under the platform configuration directory | `mcp.json` in profile | `~/.agents/skills` |
+| OpenCode | `~/.config/opencode` | `opencode.json` in profile | `skills` in profile |
+
+VS Code uses `~/.config` on Linux, `~/Library/Application Support` on macOS and `%APPDATA%` on Windows. The scripts respect `XDG_CONFIG_HOME` for Linux VS Code and OpenCode. OpenCode profiles with `opencode.jsonc` require manual MCP setup.
+
+The terminal shows installed, unchanged, preserved or skipped items. A preserved MCP entry may still point to an older executable. Inspect it if you moved Salem. Skipped integrations leave the CLI available. Use `SALEM_NO_AGENTS=1` or `-NoAgents` to skip all profile changes. MCP recovery backups are still created for successful registrations.
+
+Before uninstalling, run `salem client NAME remove ABSOLUTE_CONFIG_PATH` for each registration created by the installer, then `salem remove-skill ABSOLUTE_SKILL_ROOT` once per installed skill root. Codex and VS Code share a skill. Keep it if either agent still needs it.
+
+For manual setup, install the skill separately with `salem install-skill /absolute/path/to/skills`. Verify the MCP process runs from the selected checkout. Restart the client and inspect status before editing. The host suite uses disposable profiles. It checks Codex CLI discovery when installed and exercises MCP resume directly via the configured command. Other profile fixtures do not establish that a client launched successfully. Using the CLI directly is always possible.
 
 ## Everyday workflow in the development build
 
