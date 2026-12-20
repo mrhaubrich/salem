@@ -37,6 +37,14 @@ pub(crate) fn scoped(base: &Path, name: &str) -> Result<PathBuf> {
         !path.starts_with(".git") && !path.starts_with(".salem"),
         "reserved path"
     );
+    // Resolve the trusted workspace root first on Windows. The process cwd
+    // can contain an 8.3 alias, while canonicalize(file) returns the expanded
+    // path; joining descendants to the resolved root keeps the safety
+    // comparison consistent without changing the workspace identity used by
+    // trust profiles or other callers.
+    #[cfg(windows)]
+    let p = base.canonicalize()?.join(path);
+    #[cfg(not(windows))]
     let p = base.join(path);
     ensure!(
         crate::canonical(&p)? && p.is_file(),

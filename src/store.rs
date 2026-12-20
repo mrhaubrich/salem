@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 fn check_dir(p: &Path) -> Result<()> {
@@ -25,8 +25,10 @@ fn hash(v: &Value) -> String {
         }
     }
     let mut hasher = blake3::Hasher::new();
-    serde_json::to_writer(&mut HashWriter(&mut hasher), v)
-        .expect("serializing a JSON value cannot fail");
+    let mut writer = BufWriter::new(HashWriter(&mut hasher));
+    serde_json::to_writer(&mut writer, v).expect("serializing a JSON value cannot fail");
+    writer.flush().expect("flushing a hash writer cannot fail");
+    drop(writer);
     hasher.finalize().to_hex().to_string()
 }
 

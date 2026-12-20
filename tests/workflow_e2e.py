@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as root:
     assert call('health')['complete']
     (Path(root)/'0.py').write_text('def f(): pass')
     view=call('health')
-    assert not view['complete'] and view['health']=='review_needed' and view['affected']==['0']
+    assert not view['complete'] and view['health']=='review_needed' and view['affected']==['0'], view
     assert call('status')['revision']==4
     assert call('start')['health']=='review_needed'
     assert replay()['revision']==5
