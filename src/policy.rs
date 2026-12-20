@@ -137,6 +137,7 @@ impl State {
             candidate["registry"] = self.registry.clone();
         }
         next.plan(&candidate)?;
+        self.validate_registry_update(&next)?;
         let mut changed = BTreeSet::new();
         // Old journals could select any formerly verified task after a registry edit.
         let legacy_reset = self.legacy_registry_reset && self.registry != next.registry;

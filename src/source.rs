@@ -273,17 +273,20 @@ impl State {
         let mut data = self.context(id)?;
         data["revision"] = json!(self.revision);
         let mut defs = json!({"requirements":{},"decisions":{}});
-        for (kind, names) in [
-            ("requirements", &task.requirements),
-            ("decisions", &task.decisions),
-        ] {
-            for name in names {
-                if let Some(def) = self.registry[kind].get(name) {
-                    defs[kind][name] = def.clone();
-                }
+        for name in &task.requirements {
+            if let Some(def) = self.registry["requirements"].get(name) {
+                defs["requirements"][name] = def.clone();
             }
         }
         data["registry"] = defs;
+        let scoped = self.decision_lookup(&json!({"task":id}))?;
+        data["registry"]["decisions"] = scoped["decisions"].clone();
+        if scoped["warnings"]
+            .as_array()
+            .is_some_and(|warnings| !warnings.is_empty())
+        {
+            data["decision_warnings"] = scoped["warnings"].clone();
+        }
         Ok(data)
     }
 

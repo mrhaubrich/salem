@@ -197,6 +197,7 @@ pub(crate) fn run_controlled(
                 | "queue"
                 | "status"
                 | "context"
+                | "decisions"
                 | "impact"
                 | "simulate"
         );
@@ -350,6 +351,9 @@ pub(crate) fn run_controlled(
         }
         if op == "context" {
             return state.compile(base, args);
+        }
+        if op == "decisions" {
+            return state.decision_lookup(args);
         }
         if op == "audit" {
             return state.audit(base);

@@ -6,6 +6,8 @@ mod advanced;
 pub(crate) mod check;
 #[path = "claims.rs"]
 mod claims;
+#[path = "decisions.rs"]
+mod decisions;
 #[path = "merge.rs"]
 mod merge;
 #[path = "planning.rs"]

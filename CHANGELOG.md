@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 0.3.0
+
+- Record structured decisions with rationale, scope and supersession. Validate and surface conflicts explicitly declared between applicable accepted decisions. Provide CLI and MCP decision lookup, compact task context scoped to applicable decisions, and decision suggestions through the Salem skill.
+- Back up the complete `.salem` journal and keep the matching previous executable before upgrading. For rollback, stop all writers and restore the journal backup with that executable; preserve newer work separately for deliberate reconciliation.
+- The updated CLI, MCP server and skill are needed for decision lookup and context behavior. Existing CLI commands remain available.
+
 ## 0.2.1
 
 - Install the Salem skill and register MCP for detected Codex, Claude Code, Copilot CLI, VS Code and OpenCode profiles. Report results in the terminal and preserve existing entries. Set `SALEM_NO_AGENTS=1` or pass `-NoAgents` to skip agent setup.

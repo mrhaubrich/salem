@@ -20,6 +20,7 @@ fn tools() -> Vec<Value> {
         ("detect","List planning source candidates",vec![]),
         ("migrate","Preview an untrusted source without applying it",vec!["source"]),
         ("context","Inspect one task and its constraints",vec!["id"]),
+        ("decisions","Search decision records or inspect scoped decisions for a task",vec![]),
         ("impact","List affected IDs without changing state",vec!["id"]),
         ("simulate","Preview order or forecast parallel work with waves",vec![]),
         ("validate","Check tasks without writing",vec!["tasks"]),
@@ -89,6 +90,11 @@ fn tools() -> Vec<Value> {
             for field in ["forbid_imports","provides","uses","constraints","files","resources","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
+        }
+        if name=="decisions" {
+            props["id"]=json!({"type":"string"});
+            props["q"]=json!({"type":"string"});
+            props["task"]=json!({"type":"string"});
         }
         if matches!(name,"preview"|"patch") {
             props["upsert"]=props["tasks"].clone();

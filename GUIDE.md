@@ -26,10 +26,8 @@ For manual setup, install the skill separately with `salem install-skill /absolu
 
 ## Everyday workflow in the development build
 
-Build from source. Keep a copy of the journal and matching sources before
-upgrading. Existing plans and legacy commands still work. New batched steps
-and parallel grants require an updated binary on every writer. Restore a matching
-backup to downgrade. If you installed the skill from an earlier binary, remove it with that binary before installing the new copy. Preserve local customization separately. No migration command is needed.
+Build from source. If you installed the Salem skill with an earlier binary, remove it with that binary before replacing the executable; install the updated skill after the upgrade. Before upgrading, stop writers and back up the entire project, including .salem, matching source files, untracked files and the current executable, outside the project. Verify the backup is readable and test the new binary on a disposable copy. Restore the matching backup and executable together to downgrade. Existing plans and legacy commands still work. New batched steps
+and parallel grants require an updated binary on every writer. If you installed the skill from an earlier binary, remove it with that binary before installing the new copy. Preserve local customization separately. No migration command is needed.
 
 For a project with a plan, run `salem start`. Read the task, scope and checks.
 After doing the work, use the returned revision and task ID. For example, if
@@ -177,12 +175,37 @@ File observations use schema 3. Other events may still use schema 2. Earlier jou
 
 ### Plan changes and context
 
-Pass an optional registry object to validate and plan. It contains requirements and decisions, each a map from IDs to nonempty descriptions. Each task references its applicable IDs in string arrays. When the registry is present, references and coverage must agree. Editing definitions resets direct references, their children and downstream dependents. Use patch with revision, upsert (complete task objects) and remove (IDs) to preserve untouched contracts. An invalid result does not advance the journal.
-
-Example read requests for the CLI or MCP follow.
+Pass an optional registry object to validate and plan. Requirements map IDs to nonempty descriptions. Decisions map IDs to either a legacy string or a structured record:
 
 ```json
-{"id":"A","symbols":["normalize"],"budget_tokens":1500}
+{"decision":"Use SQLite for the local snapshot cache","why":"It keeps reads local and avoids a daemon","alternatives":["JSON snapshot files"],"decided_by":"Marco","date":"2025-04-12","status":"accepted","scope":"architecture","supersedes":"D-OLD","conflicts_with":[]}
+```
+
+`decision` and `why` are required for structured records. `status` defaults to `accepted` and may be `proposed` or `superseded`. `scope` defaults to `task`; it may be `project`, `architecture` or `module`. A module decision also supplies `module`, a relative path prefix, such as `src/parser`. `supersedes` names an earlier decision ID and `conflicts_with` lists decision IDs. Accepted records are immutable: make a new ID with `supersedes` to change one, and mark the old record superseded. Task contracts reference applicable IDs in string arrays. When a registry is present, references and coverage must agree. Editing definitions resets direct references, their children and downstream dependents. Use patch with revision, upsert (complete task objects) and remove (IDs) to preserve untouched contracts. An invalid result does not advance the journal.
+
+The CLI command `salem decisions` and MCP tool `decisions` accept optional `id`, `q` and `task`, returning `{"decisions":{"id":"compact record or legacy string"},"warnings":[...]}`. Search results and task results use compact records; an ID lookup returns full details, including why and the history chain. For example:
+
+```sh
+echo '{"task":"A"}' | salem decisions --json
+echo '{"q":"cache"}' | salem decisions --json
+echo '{"id":"D-1"}' | salem decisions --json
+```
+
+Task context includes applicable accepted decisions: project and architecture scope applies to all tasks, module scope applies when a task file matches its path prefix, and task scope applies only when explicitly referenced by that task. Conflicts are reported in `warnings` only for `conflicts_with` links between applicable accepted decisions. Review warnings before work. Do not silently choose between conflicting decisions; ask the user which decision governs and explain why the choice affects the work.
+
+Create a plan with a decision, then supersede it in a patch. The patch keeps the old ID and changes only its status to `superseded`, adds a new ID pointing back to it, and updates the task reference. Include complete task objects in `upsert`.
+
+```sh
+echo '{"revision":0,"tasks":[{"id":"A","phase":"one","objective":"Choose a local cache format","steps":["Implement the selected cache"],"requires":[],"acceptance":"Cache reads and writes pass the named tests","importance":3,"difficulty":2,"decisions":["D1"]}],"registry":{"requirements":{},"decisions":{"D1":{"decision":"Use JSON files","why":"The initial cache is small","status":"accepted","scope":"task"}}}}' | salem plan
+
+echo '{"revision":1,"registry":{"requirements":{},"decisions":{"D1":{"decision":"Use JSON files","why":"The initial cache is small","status":"superseded","scope":"task"},"D2":{"decision":"Use SQLite","why":"Concurrent updates now need transactions","alternatives":["Keep JSON files with locking"],"status":"accepted","scope":"task","supersedes":"D1"}}},"upsert":[{"id":"A","phase":"one","objective":"Choose a local cache format","steps":["Implement the selected cache"],"requires":[],"acceptance":"Cache reads and writes pass the named tests","importance":3,"difficulty":2,"decisions":["D2"]}]}' | salem patch
+```
+
+
+For symbol-aware task context, request symbols and a token budget, for example:
+
+```sh
+echo '{"id":"A","symbols":["normalize"],"budget_tokens":1500}' | salem context
 ```
 
 Context scans declared Rust, Python, TypeScript and TSX files on demand. Include only existing files when asking for symbols. Salem uses Tree-sitter declarations, exact identifier matching and source positions. Multiple declarations may match. Unsupported languages, semantic resolution through aliases and cross-file reference inference are outside this lookup. The 2 MB file and 64 KiB declaration limits bound individual reads. Named files and source snippets can contain sensitive material. Review the plan before sending results to an external model.
@@ -232,11 +255,7 @@ Repeat the preview after any change. A review token checks consistency and does 
 
 ## Upgrade and recovery
 
-Before moving from alpha 3 to 0.2.0, stop writers and back up the entire
-project, including `.salem`, untracked files and the alpha 3 executable, in a
-separate location. Record status for each plan. Verify the package checksum
-and run the new executable with `--version` and `status` on a disposable copy
-before switching PATH. Compare active tasks, progress and revisions. No
+Before every upgrade, stop all writers and back up the entire project, including `.salem`, matching source files, untracked files and the current executable, in a separate location. Keep the backup outside the project and verify that it can be read before proceeding. For shared plans, coordinate a single writer and record each plan’s status. Then verify the package checksum and run the new executable against a disposable copy before switching PATH. For the alpha 3 to 0.2.0 upgrade, compare active tasks, progress and revisions. No
 journal conversion is required. Schema 6 events written by 0.2.0 are not
 readable by alpha 3 or older binaries. To roll back, stop writers, preserve
 the newer tree separately, restore the backup and alpha 3 executable together,

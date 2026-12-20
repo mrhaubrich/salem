@@ -1,0 +1,99 @@
+{
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "T48",
+      "objective": "Decision records and history",
+      "phase": "decisions",
+      "acceptance": "Validate structured decisions, retain legacy strings, preserve previous records and replacement reasons, scope invalidation",
+      "files": [
+        "src/advanced.rs",
+        "src/policy.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Decision records and history"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T49",
+      "objective": "Decision lookup and conflict warnings",
+      "phase": "decisions",
+      "acceptance": "Read-only CLI/MCP search, compact scoped context, on-demand why, explicit conflict warnings",
+      "files": [
+        "src/model.rs",
+        "src/decisions.rs",
+        "src/main.rs",
+        "src/store.rs",
+        "src/mcp.rs",
+        "src/source.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Decision lookup and conflict warnings"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T50",
+      "objective": "Decision regression tests",
+      "phase": "decisions",
+      "acceptance": "Check history, conflicts, lookup, scope, validation, legacy compatibility and MCP",
+      "files": [
+        "tests/decisions.py"
+      ],
+      "requires": [],
+      "steps": [
+        "Decision regression tests"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T51",
+      "objective": "Agent suggestions and operator docs",
+      "phase": "decisions",
+      "acceptance": "Propose consequential decisions with rationale and request confirmation, document lookup and examples",
+      "files": [
+        "skills/salem/SKILL.md",
+        "GUIDE.md",
+        "README.md"
+      ],
+      "requires": [],
+      "steps": [
+        "Agent suggestions and operator docs"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T52",
+      "objective": "Verify and publish",
+      "phase": "decisions",
+      "acceptance": "Measure token overhead, independent review, run regression and native tests, publish verified archives",
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "scripts/install.sh",
+        "scripts/install.ps1",
+        "tests/package.py",
+        ".github/workflows/check.yml",
+        "CHANGELOG.md"
+      ],
+      "requires": [
+        "T48",
+        "T49",
+        "T50",
+        "T51"
+      ],
+      "steps": [
+        "Verify and publish"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    }
+  ]
+}

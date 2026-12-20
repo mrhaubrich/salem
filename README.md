@@ -4,7 +4,7 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust 0.2.1
+VCS-independent planning for coding agents · Apache-2.0 · Rust 0.3.0
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
 
@@ -12,22 +12,22 @@ Salem helps coding agents plan tasks, track dependencies, and pick up where they
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
-See [the changelog](CHANGELOG.md) for the 0.2.1 release notes and migration details.
+See [the changelog](CHANGELOG.md) for the 0.3.0 release notes and migration details.
 
-## Install Salem 0.2.1
+## Install Salem 0.3.0
 
-**Agent setup** — The 0.2.1 installers below configure detected agents by default.
+**Agent setup** — The 0.3.0 installers below configure detected agents by default.
 
 The installers install the Salem skill and register the local MCP server for supported user profiles. They print each result and path in the terminal without creating an installation log. Restart your agent after setup. For the binary alone, set `SALEM_NO_AGENTS=1` or use PowerShell’s `-NoAgents`. See the [profile paths and recovery instructions](GUIDE.md#installer-agent-setup).
 
-Salem is a local CLI and MCP server. The 0.2.1 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, back up your project’s `.salem` directory and keep the previous executable. This release writes schema 6 journal events. Older releases cannot read them; restore the matching backup and executable together to roll back.
+Salem is a local CLI and MCP server. The 0.3.0 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, remove a skill installed with the old binary using that binary, then stop writers and back up the full project, including `.salem`, matching source files, untracked files and the current executable, to a separate location. Install the updated skill after upgrading. Verify the backup is readable and test the new executable against a disposable copy. Keep the backup and executable together for rollback; older releases cannot read newer journal events.
 
 ### macOS and Linux
 
 The script selects Apple Silicon or Intel on macOS and x86-64 on Linux. It checks SHA-256 and the version before replacing `~/.local/bin/salem`. No sudo is needed.
 
 ```sh
-curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.2.1/install.sh -o install.sh
+curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.3.0/install.sh -o install.sh
 # Review the script before running it.
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -41,7 +41,7 @@ Keep the PATH change in your shell profile if needed. In fish, use `fish_add_pat
 Use PowerShell on a local NTFS drive. The script installs `salem.exe` in `%LOCALAPPDATA%\Programs\Salem` and adds that directory to your user PATH. No administrator privileges are needed.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.2.1/install.ps1 -OutFile .\install.ps1
+Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.3.0/install.ps1 -OutFile .\install.ps1
 # Review the script before running it.
 .\install.ps1
 salem --version
@@ -51,7 +51,7 @@ Use `-InstallDir` for a custom directory, `-NoPath` to skip PATH changes or `-Ve
 
 ### Manual installation and verification
 
-Open the [0.2.1 release](https://github.com/mrhaubrich/salem/releases/tag/v0.2.1) and download `SHA256SUMS` and the archive for your system.
+Open the [0.3.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.3.0) and download `SHA256SUMS` and the archive for your system.
 
 | System | Archive |
 | --- | --- |
@@ -159,7 +159,7 @@ Use trusted local workspaces only. Reviews are manual unless a named check is re
 ## Capabilities
 
 - Compile context with selected Rust, Python, TypeScript or TSX declarations and a token budget. Reuse a fingerprint for unchanged context.
-- Track named requirements, decisions, expiring worker claims and external effects. Apply partial plan updates with patch.
+- Track named requirements and structured, scoped decisions with rationale, alternatives, supersession history and declared conflict warnings. Also track expiring worker claims and external effects; apply partial plan updates with patch.
 - Preview disjoint batches and optionally prepare separate Git worktrees.
 - Import supported Beads and Task Master fields and flag conflicting updates. Read [GUIDE.md](GUIDE.md) for exact formats, client setup, recovery and upgrade limitations.
 
