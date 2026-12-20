@@ -69,7 +69,7 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=5)),
+                && matches!(body["schema"].as_u64(), Some(1..=6)),
             "invalid event"
         );
         let before_claim = matches!(body["op"].as_str(), Some("next" | "_defer"));
@@ -84,8 +84,14 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
                     .to_string(),
             );
         }
+        if body["schema"] == 6 && body.get("analysis").is_some() {
+            state.adapt(&body["analysis"])?;
+        }
         let registry_edit = matches!(body["op"].as_str(), Some("patch" | "revise"));
-        let now = if body["schema"] == 4 || body["schema"] == 5 && !registry_edit {
+        let now = if body["schema"] == 6
+            || body["schema"] == 4
+            || body["schema"] == 5 && !registry_edit
+        {
             body["issued"]
                 .as_u64()
                 .ok_or_else(|| anyhow::anyhow!("missing reservation time"))?
@@ -152,6 +158,9 @@ pub(crate) fn run_controlled(
         args.is_object() || args.is_null(),
         "expected object arguments"
     );
+    if op == "draft" {
+        return State::draft(args);
+    }
     if op == "validate" {
         let mut preview = State::default();
         let mut proposal = args.clone();
@@ -163,7 +172,16 @@ pub(crate) fn run_controlled(
         || op == "merge-preview"
         || matches!(
             op,
-            "preview" | "batch" | "audit" | "queue" | "status" | "context" | "impact" | "simulate"
+            "health"
+                | "resume"
+                | "preview"
+                | "batch"
+                | "audit"
+                | "queue"
+                | "status"
+                | "context"
+                | "impact"
+                | "simulate"
         );
     let cwd = std::env::current_dir()?;
     let base = cwd
@@ -241,6 +259,9 @@ pub(crate) fn run_controlled(
     let args = &input;
     if !root.try_exists()? {
         ensure!(fs::symlink_metadata(root).is_err(), "unsafe root");
+        if op == "health" {
+            return crate::workflow::health(&State::default(), base);
+        }
         if op == "status" {
             return State::default().summary();
         }
@@ -273,11 +294,20 @@ pub(crate) fn run_controlled(
     };
     if read_only {
         acquire(&lock, true, control)?;
+        if !dir.try_exists()? && op == "health" {
+            return crate::workflow::health(&State::default(), base);
+        }
         if !dir.try_exists()? && op == "status" {
             return State::default().summary();
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
+        if op == "health" {
+            return crate::workflow::health(&state, base);
+        }
+        if op == "resume" {
+            return crate::workflow::resume(&state, base, args);
+        }
         if op == "batch" || (op == "simulate" && args.get("waves").is_some()) {
             let stale = state.audit(base)?;
             ensure!(
@@ -291,6 +321,7 @@ pub(crate) fn run_controlled(
         if op == "changes" {
             let mut report = state.observe(base, true, state.active_id().as_deref())?;
             report.as_object_mut().unwrap().remove("stamps");
+            report.as_object_mut().unwrap().remove("inventory");
             report["revision"] = json!(state.revision);
             return Ok(report);
         }
@@ -316,6 +347,82 @@ pub(crate) fn run_controlled(
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
+    let everyday = matches!(op, "start" | "wave" | "finish" | "progress");
+    let starting = op == "start";
+    let wave = op == "wave";
+    let mut request = args.clone();
+    let mut receipt_key = None;
+    if everyday {
+        if args.get("operation_id").is_some() {
+            let rev = args["revision"]
+                .as_u64()
+                .ok_or_else(|| anyhow::anyhow!("revision required with operation_id"))?;
+            let key = hash(&json!([op, args]));
+            if rev < before as u64 {
+                let event =
+                    crate::strict::parse(&fs::read(dir.join(format!("{:08}.json", rev + 1)))?)?;
+                if event["body"]["request_key"] == key {
+                    let mut reply = event["body"]["receipt"].clone();
+                    reply["replayed"] = json!(true);
+                    reply["current_revision"] = json!(before);
+                    return Ok(reply);
+                }
+                anyhow::bail!("revision mismatch");
+            }
+            receipt_key = Some(key);
+        }
+        if (starting || wave) && args.get("revision").is_none() {
+            request["revision"] = json!(before);
+        }
+        ensure!(request["revision"] == before, "revision mismatch");
+        if starting || wave {
+            if state.active_id().is_some() {
+                ensure!(!wave, "work already active");
+                return crate::workflow::resume(&state, base, args);
+            }
+            ensure!(!state.has_claims(), "resume or finish reserved work");
+            let health = crate::workflow::health(&state, base)?;
+            if health["health"] != "ready" && health["health"] != "review_needed"
+                || health["health"] == "review_needed"
+                    && (wave
+                        || health.get("affected").is_none()
+                            && health["snapshot"]["ready"] == json!([]))
+            {
+                return Ok(health);
+            }
+            if wave {
+                ensure!(
+                    args.get("lease_seconds")
+                        .is_none_or(|v| v.as_u64().is_some_and(|n| (1..=86400).contains(&n))),
+                    "invalid lease"
+                );
+                ensure!(
+                    args.get("worker").is_none_or(Value::is_string),
+                    "invalid worker"
+                );
+                let ids = state.inspect("batch", &request)?["ids"].clone();
+                if ids == json!([]) {
+                    return Ok(
+                        json!({"revision":before,"assignments":[],"required_action":"declare disjoint file scopes"}),
+                    );
+                }
+                let owner = request
+                    .get("worker")
+                    .and_then(Value::as_str)
+                    .unwrap_or("worker");
+                ensure!(!owner.trim().is_empty(), "missing worker");
+                request["grants"]=Value::Array(ids.as_array().unwrap().iter().enumerate().map(|(i,id)|json!({"id":id,"worker":format!("{}-{}",owner,i+1),"lease_seconds":args.get("lease_seconds").cloned().unwrap_or(json!(1800))})).collect());
+            }
+        }
+    }
+    let args = &request;
+    let op = if starting {
+        "next"
+    } else if wave {
+        "_wave"
+    } else {
+        op
+    };
     let incoming;
     let (op, args) = if op == "reimport" {
         let upstream = crate::import::preview(base, args)?;
@@ -354,7 +461,7 @@ pub(crate) fn run_controlled(
     // Review under the coordinator lock. The journal stores the accepted commit
     // and grant revision, so replay never needs a checkout or a worker process.
     let mut submission = None;
-    if op == "complete" {
+    if matches!(op, "complete" | "finish") {
         if let Some(assigned) = args["id"].as_str().and_then(|id| state.assignment_base(id)) {
             submission = Some(crate::gitops::submission(base, &state, args, assigned)?);
         } else {
@@ -372,7 +479,14 @@ pub(crate) fn run_controlled(
             ensure!(now >= until, "lease is still valid");
         } else if matches!(
             op,
-            "next" | "checkpoint" | "complete" | "block" | "intent" | "reconcile"
+            "next"
+                | "checkpoint"
+                | "progress"
+                | "finish"
+                | "complete"
+                | "block"
+                | "intent"
+                | "reconcile"
         ) {
             ensure!(now < until, "lease expired; reconcile and take over");
         }
@@ -384,7 +498,7 @@ pub(crate) fn run_controlled(
     if state.has_claims() && op == "next" {
         anyhow::bail!("use claim for parallel work, or finish existing reservations");
     }
-    let parallel = state.has_claims() || op == "claim";
+    let parallel = state.has_claims() || op == "claim" || wave;
     let active = state.target(args);
     let mut analysis = Value::Null;
     let mut op = op;
@@ -408,18 +522,20 @@ pub(crate) fn run_controlled(
             analysis = external;
         }
     }
-    if matches!(op, "next" | "claim") {
+    if matches!(op, "next" | "claim" | "_wave") {
         ensure!(
             state.audit(base)?["stale"] == json!([]),
             "stale verification evidence, audit then invalidate affected work"
         );
     }
-    if matches!(op, "check" | "verify" | "complete") {
+    if matches!(op, "check" | "verify" | "complete" | "finish") {
         state.enforce(
             base,
             args,
-            if parallel && op == "complete" {
+            if parallel && matches!(op, "complete" | "finish") {
                 "verify"
+            } else if op == "finish" {
+                "complete"
             } else {
                 op
             },
@@ -442,14 +558,14 @@ pub(crate) fn run_controlled(
     if state.revision != before
         && matches!(
             op,
-            "plan" | "complete" | "refresh" | "patch" | "revise" | "_merged" | "block"
+            "plan" | "complete" | "finish" | "refresh" | "patch" | "revise" | "_merged" | "block"
         )
     {
-        let scan = matches!(op, "complete" | "refresh" | "block");
+        let scan = matches!(op, "complete" | "finish" | "refresh" | "block");
         let delta = state.observe(
             base,
             scan,
-            if op == "complete" {
+            if matches!(op, "complete" | "finish") {
                 active.as_deref()
             } else {
                 None
@@ -462,7 +578,7 @@ pub(crate) fn run_controlled(
     }
     if state.revision != before
         && !parallel
-        && matches!(op, "next" | "checkpoint" | "takeover")
+        && matches!(op, "next" | "checkpoint" | "progress" | "takeover")
         && args.get("lease_seconds").is_some()
     {
         let ttl = args["lease_seconds"].as_u64().unwrap_or(0);
@@ -479,7 +595,7 @@ pub(crate) fn run_controlled(
     if let Some(review) = submission {
         result["submission"] = review;
     }
-    if op == "complete" && state.revision != before {
+    if matches!(op, "complete" | "finish") && state.revision != before {
         if let Some(id) = &active {
             result["linked_tasks"] = state.linked(id)?;
         }
@@ -487,12 +603,22 @@ pub(crate) fn run_controlled(
     if op == "plan" {
         result["versioning"] = versioning();
     }
-    if !analysis.is_null() && analysis["changes"] != json!([]) {
+    if !analysis.is_null()
+        && (analysis["changes"] != json!([]) || analysis.get("unassigned").is_some())
+    {
         result["replan"] = analysis.clone();
         result["replan"].as_object_mut().unwrap().remove("stamps");
+        result["replan"]
+            .as_object_mut()
+            .unwrap()
+            .remove("inventory");
+    }
+    let selected = result["active"]["id"].clone();
+    if everyday {
+        result = crate::workflow::reply(&state, base, op, args, active.as_deref(), result)?;
     }
     if state.revision != before {
-        let mut body = json!({"schema":2,"selected":result["active"]["id"],"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
+        let mut body = json!({"schema":2,"selected":selected,"lease_until":state.lease_until,"prior":state.digest,"op":op,"args":args});
         if !analysis.is_null() {
             body["schema"] = json!(3);
             body["analysis"] = analysis;
@@ -503,6 +629,14 @@ pub(crate) fn run_controlled(
         }
         if git_claim || matches!(op, "patch" | "revise") && args.get("registry").is_some() {
             body["schema"] = json!(5);
+        }
+        if wave {
+            body["schema"] = json!(6);
+        }
+        if let Some(key) = receipt_key {
+            body["request_key"] = json!(key);
+            body["receipt"] = result.clone();
+            body["receipt"].as_object_mut().unwrap().remove("snapshot");
         }
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));

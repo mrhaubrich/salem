@@ -23,6 +23,14 @@ jobs:
       - run: cargo test --locked
       - run: python3 tests/sql.py
       - run: python3 tests/acceptance.py
+      - run: python3 tests/defaults.py
+      - run: python3 tests/routing.py
+      - run: python3 tests/compact.py
+      - run: python3 tests/incremental.py
+      - run: python3 tests/replan.py
+      - run: python3 tests/workflow_e2e.py
+      - run: python3 tests/surface.py
+      - run: python3 tests/usage.py
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
       - run: python3 tests/advanced.py
@@ -105,6 +113,8 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --locked
       - run: python tests/acceptance.py
+      - run: python tests/workflow_e2e.py
+      - run: python tests/surface.py
       - if: runner.os == 'macOS'
         run: python tests/features.py
       - name: Build and exercise native installer

@@ -62,3 +62,18 @@ with tempfile.TemporaryDirectory() as tmp:
     call('next', revision=1)
     assert context(**args, known=key) == context(**args)
 print('Session isolation, stale fallback, bounded symbol deltas and MCP parity passed')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    call('plan',revision=0,tasks=[task,dict(task,id='B',files=['other.py'])])
+    initial = context(session='work')
+    key = initial['fingerprint']
+    call('claim',revision=1,id='B',worker='other',lease_seconds=600)
+    ack = context(session='work',known=key)
+    assert ack == dict(unchanged=True,revision=2,fingerprint=key)
+    assert context(session='fresh',known=key)['revision']==2
+    hint = json.loads(context(session='work',known=key,budget_tokens=1,fail=True))
+    assert context(session='work',known=key,**hint['required'])==ack
+    call('claim',revision=2,id='A',worker='owner',lease_seconds=600)
+    assert context(session='work',known=key)['fingerprint']!=key
+print('Cross-revision context reuse and ownership invalidation passed')

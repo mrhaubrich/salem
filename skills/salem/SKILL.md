@@ -30,7 +30,18 @@ constraints, files, provides and uses where relevant. Parent steps are integrati
 Use check only for an approved workspace verification profile with all input paths declared.
 Choose adaptive for cross-phase scheduling unless the project specifies another policy.
 
-## Execution
+## Everyday execution when available
+
+When the server exposes start and finish, use start for the task and its
+context. For parallel work send parallel=true for up to four assignments.
+Keep the returned worker, task ID and latest shared revision. Resume existing
+work before repeating effects. Use progress for meaningful interruptions.
+Submit evidence with finish, including explicit ordered steps for gated work.
+Inspect replan and needs_review. A report still requires independent review.
+Use the CLI for trusted checks and advanced recovery. If only legacy tools
+are available, follow the procedure below.
+
+## Execution using legacy tools
 
 Use queue for short listings and context for one contract. Call next with revision and optionally
 a stable worker. Include the same worker in every active mutation. Read the active task, inherited

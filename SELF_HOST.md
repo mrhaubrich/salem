@@ -22,3 +22,11 @@ The initial audit used commit 42c8abd and the current local regression suites. T
 - T23–T24. Reviewed mappings and stable-ID migration have repeatable fixtures. T23_reconcile and T24_mapping cover duplicate detection and broader layouts.
 - T25. Five reversible configuration fixtures pass. Real lifecycle validation is combined with T17_hosts.
 - T26–T28. Synthetic benchmarks and Linux package tests exist. T26_eval, T27_release and T28_review retain production and publication gates.
+
+## Development workflow for 0.2.0
+
+Use the named plan `v020` with `--json` and `{"plan_id":"v020"}` on health,
+resume and start. Seed from `development-v020.json` only when that named plan
+is empty. Include the name in every subsequent request. Do not replace the
+default plan. Use the [everyday workflow](GUIDE.md#everyday-workflow-in-the-development-build)
+with independent review. Recheck shared files before resolving impact holds.

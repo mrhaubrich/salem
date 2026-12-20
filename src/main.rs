@@ -7,11 +7,14 @@ mod import;
 mod install;
 mod mcp;
 mod model;
+mod routing;
 mod store;
 mod strict;
+mod workflow;
 
 use anyhow::Result;
 use serde_json::{json, Value};
+use std::io::IsTerminal;
 
 // Windows canonicalize returns verbatim paths even for ordinary drive paths.
 // Compare the resolved spelling without accepting links or parent traversal.
@@ -30,7 +33,7 @@ fn main() -> Result<()> {
     let op = std::env::args().nth(1).unwrap_or_default();
     match op.as_str(){
         "--version"|"-V"=>println!("salem {}",env!("CARGO_PKG_VERSION")),
-        ""|"help"|"--help"|"-h"=>println!("salem --version | install-skill DIR | remove-skill DIR | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | context | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | context | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
@@ -41,10 +44,45 @@ fn main() -> Result<()> {
             println!("{}",client::configure(&args[0],&args[1],std::path::Path::new(&args[2]))?);
         }
         "hook"=>println!("{}",hooks::hook(&crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?)?),
+        "advise"=>println!("{}",routing::advise(&crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?)?),
         "mcp"=>mcp::serve()?,
         _=>{
-            let args:Value=if matches!(op.as_str(),"versioning"|"export-plan"|"changes"|"git-changes"|"status"|"simulate"|"detect"|"audit") && std::env::args().nth(2).as_deref()!=Some("--json"){json!({})}else{crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?};
-            println!("{}",store::run(&op,&args)?);
+            let flag=std::env::args().nth(2);
+            let no_input=matches!(op.as_str(),"versioning"|"export-plan"|"changes"|"git-changes"|"status"|"health"|"simulate"|"detect"|"audit") && flag.as_deref()!=Some("--json")
+                || matches!(op.as_str(),"start"|"resume") && std::io::stdin().is_terminal();
+            let raw=if no_input {String::new()}else{std::io::read_to_string(std::io::stdin())?};
+            let mut args=if no_input || raw.trim().is_empty() && matches!(op.as_str(),"start"|"resume"){json!({})}else{crate::strict::parse(raw.as_bytes())?};
+            if op=="start" && flag.as_deref()==Some("--parallel"){
+                anyhow::ensure!(args.is_object() && args.get("parallel").is_none() && args.get("limit").is_none(),"provide one parallel count");
+                args["parallel"]=json!(std::env::args().nth(3).map(|s|s.parse::<u64>()).transpose()?.unwrap_or(4));
+            }
+            let result=if matches!(op.as_str(),"start"|"resume"|"finish"|"progress"|"health"){
+                workflow::run(&op,&args,None)
+            } else {
+                let compact=match args.as_object_mut().and_then(|m|m.remove("verbosity")).as_ref().map(Value::as_str){
+                    Some(Some("compact"))=>true,None|Some(Some("full"))=>false,_=>anyhow::bail!("invalid verbosity")
+                };
+                store::run(&op,&args).map(|reply|model::present(&op,reply,compact))
+            };
+            if std::env::var("SALEM_USAGE").as_deref()==Ok("1"){
+                let text=match &result{Ok(v)=>v.to_string(),Err(e)=>e.to_string()};
+                let v=result.as_ref().ok();
+                let operation=match op.as_str(){
+                    "start"|"resume"|"progress"|"finish"|"health"|"plan"|"revise"|"status"|"next"|"claim"|"checkpoint"|"complete"|"context"|"batch"|"changes"|"audit"=>op.as_str(),
+                    _=>"other",
+                };
+                let task_id=args.get("id").or(args.get("task_id"))
+                    .or_else(||v.and_then(|x|x["task"].get("id")))
+                    .or_else(||v.and_then(|x|x.get("id")))
+                    .and_then(Value::as_str)
+                    .filter(|id|!id.is_empty() && id.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_".contains(&b)));
+                eprintln!("{}",json!({"transport":"cli","kind":"tool","operation":operation,
+                    "encoding":"o200k_base","estimated":result.is_err(),
+                    "request_tokens":model::source::tokens(raw.trim_end_matches(['\n','\r'])),
+                    "reply_tokens":model::source::tokens(&text),"task_id":task_id,
+                    "retry":v.is_some_and(|x|x["replayed"]==true)}));
+            }
+            println!("{}",result?);
         }
     }
     Ok(())

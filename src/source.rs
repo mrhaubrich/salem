@@ -6,10 +6,24 @@ use tiktoken_rs::CoreBPE;
 
 pub fn tokens(text: &str) -> usize {
     static ENCODER: OnceLock<CoreBPE> = OnceLock::new();
-    ENCODER
+    // Share only digests and counts across MCP requests, never source text.
+    static COUNTS: std::sync::Mutex<VecDeque<(blake3::Hash, usize)>> =
+        std::sync::Mutex::new(VecDeque::new());
+    let key = blake3::hash(text.as_bytes());
+    if let Ok(cache) = COUNTS.lock() {
+        if let Some((_, value)) = cache.iter().find(|(k, _)| *k == key) {
+            return *value;
+        }
+    }
+    let count = ENCODER
         .get_or_init(|| tiktoken_rs::o200k_base().expect("embedded o200k_base"))
         .encode_ordinary(text)
-        .len()
+        .len();
+    if let Ok(mut cache) = COUNTS.lock() {
+        cache.truncate(255);
+        cache.push_front((key, count));
+    }
+    count
 }
 
 use std::{cell::RefCell, collections::VecDeque, ops::Range, rc::Rc};
@@ -201,7 +215,15 @@ fn declarations(
 fn fingerprint(data: &Value, args: &Value) -> Result<String> {
     let bytes = if let Some(session) = args.get("session") {
         let plan = args["plan_id"].as_str().unwrap_or("default");
-        serde_json::to_vec(&("salem/context/1", plan, session, data))?
+        // The envelope always carries the current workspace revision. Bind
+        // reuse to the actual task state and returned evidence, not other work.
+        let stable: std::collections::BTreeMap<_, _> = data
+            .as_object()
+            .context("invalid context")?
+            .iter()
+            .filter(|(k, _)| k.as_str() != "revision")
+            .collect();
+        serde_json::to_vec(&("salem/context/2", plan, session, stable))?
     } else {
         serde_json::to_vec(data)?
     };
@@ -214,7 +236,7 @@ fn response(mut data: Value, args: &Value) -> Result<Value> {
         return Ok(json!({"unchanged":true,"revision":data["revision"],"fingerprint":key}));
     }
     // Reconstruct the acknowledged base locally. Only symbol expansion at this
-    // exact revision can omit the mandatory fields of the contract.
+    // same contract can omit the mandatory fields of the contract.
     if args.get("session").is_some() && args["known"].is_string() {
         if let Some(excerpts) = data.as_object_mut().unwrap().remove("excerpts") {
             if args["known"] == fingerprint(&data, args)? {

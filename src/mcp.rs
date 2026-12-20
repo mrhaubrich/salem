@@ -100,7 +100,74 @@ fn tools() -> Vec<Value> {
     }).collect()
 }
 
-use std::collections::HashMap;
+// Keep the original catalog and its validation behavior for advanced clients.
+// Build schemas once per server rather than once for each tool invocation.
+fn everyday_tools() -> Vec<Value> {
+    let mut catalog: Vec<_> = tools()
+        .into_iter()
+        .filter(|t| matches!(t["name"].as_str(), Some("plan" | "revise" | "status")))
+        .collect();
+    for tool in &mut catalog {
+        if tool["name"] == "status" {
+            tool["description"] = json!("Inspect workspace health and required actions");
+            tool["inputSchema"]["properties"]["verbosity"] =
+                json!({"type":"string","enum":["compact","full"]});
+        }
+    }
+    for (name, description) in [
+        (
+            "start",
+            "Select or resume work with context. Set parallel to reserve independent assignments.",
+        ),
+        ("resume", "Recover assigned work and context."),
+        (
+            "progress",
+            "Optionally record one step and note or a batch of steps.",
+        ),
+        (
+            "finish",
+            "Report completion with evidence, subject to verification.",
+        ),
+    ] {
+        let mut props = json!({
+            "revision":{"type":"integer","minimum":0},
+            "plan_id":{"type":"string"},
+            "operation_id":{"type":"string"},
+            "worker":{"type":"string"},
+            "verbosity":{"type":"string","enum":["compact","full"]}
+        });
+        let mut required = Vec::new();
+        if name == "start" {
+            props["limit"] = json!({"type":"integer","minimum":1,"maximum":32});
+            props["parallel"] = json!({"oneOf":[{"const":true},props["limit"]]});
+        } else {
+            for key in ["id", "task_id"] {
+                props[key] = json!({"type":"string"});
+            }
+        }
+        if name != "finish" {
+            props["lease_seconds"] = json!({"type":"integer","minimum":1,"maximum":86400});
+        }
+        if matches!(name, "progress" | "finish") {
+            required.push("revision");
+            props["steps"] = json!({"type":"array","items":{"type":"object",
+                "required":["step","note"],"additionalProperties":false,
+                "properties":{"step":{"type":"integer","minimum":1},"note":{"type":"string"}}}});
+            if name == "finish" {
+                required.push("evidence");
+                props["evidence"] = json!({"type":"string"});
+            } else {
+                props["step"] = json!({"type":"integer","minimum":1});
+                props["note"] = json!({"type":"string"});
+            }
+        }
+        catalog.push(json!({"name":name,"description":description,
+            "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}));
+    }
+    catalog
+}
+
+use std::collections::{HashMap, VecDeque};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
     mpsc, Arc, Mutex,
@@ -148,6 +215,9 @@ fn valid_args(schema: &Value, args: &Value) -> bool {
     }
     fields.iter().all(|(name, v)| {
         let rule = &schema["properties"][name];
+        if name == "parallel" && rule["oneOf"].is_array() {
+            return v == true || v.as_u64().is_some_and(|n| (1..=32).contains(&n));
+        }
         let typed = match rule["type"].as_str() {
             Some("integer") => v.as_u64().is_some_and(|n| {
                 n >= rule["minimum"].as_u64().unwrap_or(0)
@@ -165,7 +235,7 @@ fn valid_args(schema: &Value, args: &Value) -> bool {
     })
 }
 
-fn reply(req: &Value, control: &Control) -> Value {
+fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> Value {
     let id = &req["id"];
     let p = &req["params"];
     let result = match req["method"].as_str().unwrap_or("") {
@@ -174,17 +244,29 @@ fn reply(req: &Value, control: &Control) -> Value {
             "serverInfo":{"name":"salem","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools":tools()}),
+        "tools/list" => json!({"tools":catalog}),
         "tools/call" => {
-            let Some(tool) = tools().into_iter().find(|t| t["name"] == p["name"]) else {
+            let Some(tool) = catalog.iter().find(|t| t["name"] == p["name"]) else {
                 return error(id, -32602, "unknown or missing tool");
             };
             let empty = json!({});
             let args = p.get("arguments").unwrap_or(&empty);
-            if !valid_args(&tool["inputSchema"], args) {
+            if !valid_args(&tool["inputSchema"], args)
+                || (everyday
+                    && args["steps"].as_array().is_some_and(|steps| {
+                        steps.iter().any(|step| {
+                            !valid_args(&tool["inputSchema"]["properties"]["steps"]["items"], step)
+                        })
+                    }))
+            {
                 return error(id, -32602, "invalid tool arguments");
             }
-            let res = store::run_controlled(p["name"].as_str().unwrap(), args, Some(control));
+            let op = p["name"].as_str().unwrap();
+            let res = if everyday {
+                crate::workflow::run(op, args, Some(control))
+            } else {
+                store::run_controlled(op, args, Some(control))
+            };
             if control.check().is_err() {
                 return error(id, -32800, "request cancelled");
             }
@@ -230,23 +312,129 @@ fn reply(req: &Value, control: &Control) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
-fn send(value: &Value) -> Result<()> {
+/// Exact wire counts excluding the line delimiter. No prompt, evidence, raw
+/// operation ID or request text is written to diagnostics. Only recent hashes
+/// are kept to recognize retry traffic within this process.
+struct Usage {
+    kind: &'static str,
+    operation: &'static str,
+    request_tokens: usize,
+    estimated: bool,
+    retry: bool,
+    task_id: Option<String>,
+}
+
+impl Usage {
+    fn measure(req: &Value, line: &[u8], recent: &mut VecDeque<blake3::Hash>) -> Self {
+        let p = &req["params"];
+        let args = &p["arguments"];
+        let kind = match req["method"].as_str() {
+            Some("tools/list") => "schema",
+            Some("tools/call") => "tool",
+            _ => "protocol",
+        };
+        let mut retry = false;
+        if let Some(id) = args.get("operation_id").and_then(Value::as_str) {
+            let hash = blake3::hash(
+                json!([args["plan_id"].as_str().unwrap_or("default"), id])
+                    .to_string()
+                    .as_bytes(),
+            );
+            retry = recent.contains(&hash);
+            if !retry {
+                recent.truncate(1023);
+                recent.push_front(hash);
+            }
+        }
+        let operation = match kind {
+            "schema" => "tools/list",
+            "tool" => match p["name"].as_str() {
+                Some("start") => "start",
+                Some("resume") => "resume",
+                Some("progress") => "progress",
+                Some("finish") => "finish",
+                Some("next") => "next",
+                Some("claim") => "claim",
+                Some("checkpoint") => "checkpoint",
+                Some("complete") => "complete",
+                Some("status") => "status",
+                Some("context") => "context",
+                Some("plan") => "plan",
+                Some("revise") => "revise",
+                _ => "other",
+            },
+            _ => "protocol",
+        };
+        let task_id = args
+            .get("id")
+            .or_else(|| args.get("task_id"))
+            .and_then(Value::as_str)
+            .filter(|id| {
+                id.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            })
+            .map(String::from);
+        let text = String::from_utf8_lossy(line);
+        Self {
+            kind,
+            operation,
+            request_tokens: crate::model::source::tokens(&text),
+            estimated: matches!(text, std::borrow::Cow::Owned(_)),
+            retry,
+            task_id,
+        }
+    }
+
+    fn emit(self, response: &Value, wire: &str) {
+        let payload: Value = response["result"]["content"][0]["text"]
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        let task_id = self
+            .task_id
+            .as_deref()
+            .or_else(|| payload["task"]["id"].as_str())
+            .or_else(|| payload["active"]["id"].as_str())
+            .or_else(|| payload["id"].as_str());
+        let retry = self.retry || payload["replayed"] == true;
+        let fields = json!({"transport":"mcp","kind":self.kind,"operation":self.operation,"task_id":task_id,
+            "encoding":"o200k_base","estimated":self.estimated,"request_tokens":self.request_tokens,
+            "reply_tokens":crate::model::source::tokens(wire),"retry":retry});
+        // Diagnostics must not fail a committed operation when stderr closes.
+        let _ = writeln!(io::stderr().lock(), "{fields}");
+    }
+}
+
+fn send(value: &Value, usage: Option<Usage>) -> Result<()> {
+    let wire = usage.map(|meter| {
+        let wire = value.to_string();
+        meter.emit(value, &wire);
+        wire
+    });
     let mut out = io::stdout().lock();
-    writeln!(out, "{value}")?;
+    if let Some(text) = wire {
+        writeln!(out, "{text}")?;
+    } else {
+        writeln!(out, "{value}")?;
+    }
     out.flush()?;
     Ok(())
 }
 
 pub fn serve() -> Result<()> {
+    let everyday = std::env::args().nth(2).as_deref() == Some("--everyday");
+    let catalog = if everyday { everyday_tools() } else { tools() };
+    let metered = std::env::var("SALEM_USAGE").as_deref() == Ok("1");
+    let mut recent = VecDeque::new();
     let pending = Arc::new(Mutex::new(HashMap::<String, Arc<Control>>::new()));
     let requests = Arc::clone(&pending);
-    let (tx, rx) = mpsc::channel::<(Value, Arc<Control>)>();
+    let (tx, rx) = mpsc::channel::<(Value, Arc<Control>, Option<Usage>)>();
     let worker = std::thread::spawn(move || -> Result<()> {
-        for (req, token) in rx {
+        for (req, token, usage) in rx {
             let mut response = if token.check().is_err() {
                 error(&req["id"], -32800, "request cancelled")
             } else {
-                reply(&req, &token)
+                reply(&req, &token, &catalog, everyday)
             };
             let mut map = requests.lock().unwrap();
             if token.check().is_err() {
@@ -254,24 +442,30 @@ pub fn serve() -> Result<()> {
             }
             map.remove(&req["id"].to_string());
             drop(map);
-            send(&response)?;
+            send(&response, usage)?;
         }
         Ok(())
     });
     for line in io::stdin().lock().split(b'\n') {
-        let Ok(req) = crate::strict::parse(&line?) else {
-            send(&error(&Value::Null, -32700, "parse error"))?;
+        let line = line?;
+        let Ok(req) = crate::strict::parse(&line) else {
+            let usage = metered.then(|| Usage::measure(&Value::Null, &line, &mut recent));
+            send(&error(&Value::Null, -32700, "parse error"), usage)?;
             continue;
         };
+        let usage = metered.then(|| Usage::measure(&req, &line, &mut recent));
         let id = &req["id"];
         if req["jsonrpc"] != "2.0"
             || !req["method"].is_string()
             || (req.get("id").is_some() && !(id.is_string() || id.is_i64() || id.is_u64()))
         {
-            send(&error(&Value::Null, -32600, "invalid request"))?;
+            send(&error(&Value::Null, -32600, "invalid request"), usage)?;
             continue;
         }
         if req.get("id").is_none() {
+            if let Some(meter) = usage {
+                meter.emit(&Value::Null, "");
+            }
             if req["method"] == "notifications/cancelled" {
                 if let Some(token) = pending
                     .lock()
@@ -284,7 +478,7 @@ pub fn serve() -> Result<()> {
             continue;
         }
         if req.get("params").is_some_and(|p| !p.is_object()) {
-            send(&error(id, -32602, "invalid params"))?;
+            send(&error(id, -32602, "invalid params"), usage)?;
             continue;
         }
         let token = Arc::new(Control::default());
@@ -292,17 +486,17 @@ pub fn serve() -> Result<()> {
             let mut map = pending.lock().unwrap();
             if map.contains_key(&id.to_string()) {
                 drop(map);
-                send(&error(id, -32600, "duplicate pending ID"))?;
+                send(&error(id, -32600, "duplicate pending ID"), usage)?;
                 continue;
             }
             if map.len() >= 256 {
                 drop(map);
-                send(&error(id, -32000, "request queue full"))?;
+                send(&error(id, -32000, "request queue full"), usage)?;
                 continue;
             }
             map.insert(id.to_string(), Arc::clone(&token));
         }
-        tx.send((req, token))
+        tx.send((req, token, usage))
             .map_err(|_| anyhow::anyhow!("MCP worker stopped"))?;
     }
     drop(tx);

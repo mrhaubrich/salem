@@ -6,6 +6,73 @@ Build with `cargo build --release --locked` on Linux. Put the binary in its perm
 
 Install the skill separately with `salem install-skill /absolute/path/to/skills`. Verify the MCP process runs from the selected checkout. Restart the client and inspect status before editing. The host suite uses disposable profiles. It checks Codex CLI discovery when installed and exercises MCP resume directly via the configured command. Other profile fixtures do not establish that a client launched successfully. Using the CLI directly is always possible.
 
+## Everyday workflow in the development build
+
+Build from source. Keep a copy of the journal and matching sources before
+upgrading. Existing plans and legacy commands still work. New batched steps
+and parallel grants require an updated binary on every writer. Restore a matching
+backup to downgrade. If you installed the skill from an earlier binary, remove it with that binary before installing the new copy. Preserve local customization separately. No migration command is needed.
+
+For a project with a plan, run `salem start`. Read the task, scope and checks.
+After doing the work, use the returned revision and task ID. For example, if
+task A started at revision 2 and the stated tests actually passed, run
+
+```sh
+echo '{"revision":2,"id":"A","evidence":"Unit tests passed"}' | salem finish
+```
+
+Ordinary tasks need no intermediate checkpoints. Finishing reports work for
+verification. It never approves a review. Named checks still require explicit
+step evidence and the trusted check command. For a two-step task, record both
+steps atomically with the following request or include the same steps in finish.
+
+```sh
+echo '{"revision":2,"id":"A","steps":[{"step":1,"note":"Edited parser"},{"step":2,"note":"Ran parser tests"}]}' | salem progress
+```
+
+Use the latest revision after every mutation. A rejected batch records no steps.
+Use `salem resume` for current work and `salem health` for outstanding decisions,
+stale checks, lease problems and suggested actions. Legacy `salem status` returns
+its original snapshot. Supply `--json` and the same `plan_id` throughout a named
+workflow. Add `"verbosity":"full"` for the underlying snapshot. With an explicit
+revision and unique `operation_id`, retry an identical mutation safely. A replay
+returns its saved receipt and current revision without a historical full snapshot.
+Check current ownership before acting on an old receipt.
+
+Run `salem start --parallel` to reserve up to four compatible tasks, or
+`salem start --parallel 2` for two. JSON clients can send `{"parallel":true}` or
+a count from 1 through 32. The coordinator assigns worker names and a default
+30-minute lease. Pass each returned worker and ID to resume, progress and finish.
+Workers share one revision. If another worker finishes first, read health and
+retry with the current revision after confirming ownership. Workers must be
+launched by the host. Salem does not create branches or launch paid models.
+
+Use `salem draft` with a tasks array of objectives and acceptance strings.
+Review its inferred fields and dependencies before sending the returned plan
+to `salem plan`. For optional model selection, send `salem advise` a task and a
+host-provided catalog. Refresh the catalog at dispatch if a preference is stale.
+Advice never changes task eligibility. For example
+
+```sh
+echo '{"task":{"difficulty":2},"catalog":{"availability":"current","models":[{"id":"local","available":true,"class":"routine","capabilities":["code"]}]}}' | salem advise
+```
+
+Use `salem mcp --everyday` for seven tools. Its status tool reports health.
+Use `salem mcp` or the CLI for advanced recovery and administration.
+Set `SALEM_USAGE=1` to emit JSON diagnostics on stderr. Sum request_tokens
+and reply_tokens for the task, grouping schema and protocol separately. The
+counts use o200k_base, exclude line endings and cover serialized traffic only.
+CLI counts JSON input and output for workflow commands. Error estimates are
+marked separately. MCP retry recognition includes durable replay receipts and
+the last 1,024 operation IDs per server, stored as hashes. Metrics are local,
+off by default and exclude model reasoning, billing and unrelated host context.
+
+Review holds can preserve progress while preventing scheduling. A confirmed
+break invalidates dependent evidence. Inspect prompts before resolving them.
+New source discovery is bounded to siblings of tracked sources in supported
+languages. Dynamic dispatch detection is heuristic and covers selected Python
+patterns. Explicit files, dependencies and checks remain important.
+
 ## Work in a plan
 
 After installation, ask the agent to plan a project. There is no init step. The CLI accepts one JSON object on stdin. Use `status --json`, `simulate --json` or `audit --json` to supply a non-default plan_id. A plan_id is a short ASCII name with letters, digits, underscores or hyphens. Reuse the same plan_id on all calls. Separate journals share the working tree. File conflict isolation across plans is not automated.

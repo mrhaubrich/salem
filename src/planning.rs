@@ -298,3 +298,85 @@ impl State {
         )
     }
 }
+
+impl State {
+    /// Build a reviewable, non-journaled proposal. Only infer paths explicitly
+    /// marked with backticks, never probe the filesystem or execute draft text.
+    pub(crate) fn draft(input: &Value) -> Result<Value> {
+        let mut proposal = json!({"revision":0,"tasks":input["tasks"]});
+        for field in ["policy", "registry"] {
+            if let Some(v) = input.get(field) {
+                proposal[field] = v.clone();
+            }
+        }
+        let tasks = proposal["tasks"].as_array_mut().context("expected tasks")?;
+        let mut ids: BTreeSet<_> = tasks
+            .iter()
+            .filter_map(|t| t["id"].as_str().map(String::from))
+            .collect();
+        let mut next = 1;
+        let mut hints = Vec::new();
+        for t in tasks {
+            let objective = super::nonempty(t, "objective")?;
+            let acceptance = super::nonempty(t, "acceptance")?;
+            if t.get("id").is_none() {
+                while !ids.insert(format!("T{next}")) {
+                    next += 1;
+                }
+                t["id"] = json!(format!("T{next}"));
+            }
+            let mut inferred = Vec::new();
+            let mut default = |key: &str, val: Value| {
+                if t.get(key).is_none() {
+                    t[key] = val;
+                    inferred.push(key.to_string());
+                }
+            };
+            default("phase", json!("development"));
+            default("importance", json!(3));
+            default("steps", json!([objective, format!("Verify {acceptance}")]));
+            default("requires", json!([]));
+            let paths: BTreeSet<_> = [&objective, &acceptance]
+                .into_iter()
+                .flat_map(|s| {
+                    let parts: Vec<_> = s.split('`').collect();
+                    parts[1..]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|p| p[0])
+                        .collect::<Vec<_>>()
+                })
+                .filter(|s| {
+                    (s.contains('/') || s.contains('.'))
+                        && !s.contains(char::is_whitespace)
+                        && scope(s).is_some()
+                })
+                .collect();
+            default("files", json!(paths));
+            let count = |k: &str| t[k].as_array().map_or(0, Vec::len);
+            let files = count("files");
+            let links = count("requires") + count("uses");
+            let risk = t["risk"].as_u64().unwrap_or(0);
+            let uncertainty = t["uncertainty"].as_u64().unwrap_or(0);
+            if t.get("difficulty").is_none() {
+                let score = 1
+                    + usize::from(files != 1)
+                    + usize::from(files > 3)
+                    + usize::from(links > 0)
+                    + usize::from(uncertainty >= 3);
+                t["difficulty"] = json!(score.max(risk as usize).min(5));
+                inferred.push("difficulty".into());
+            }
+            hints.push(json!({"id":t["id"],"inferred":inferred,"file_count":files,
+                "scope_unknown":files==0,"dependency_signals":links,"risk":risk,"uncertainty":uncertainty}));
+        }
+        let mut preview = State::default();
+        preview.apply("plan", &proposal)?;
+        for hint in &mut hints {
+            let id = hint["id"].as_str().context("expected task ID")?;
+            hint["effective_requires"] = json!(preview.tasks[id].requires);
+        }
+        Ok(json!({"preview":true,"plan":proposal,"review":hints,"ready":preview.ready()?}))
+    }
+}

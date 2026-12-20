@@ -1,0 +1,421 @@
+{
+  "revision": 0,
+  "policy": "global",
+  "tasks": [
+    {
+      "id": "T29_baseline",
+      "phase": "v020",
+      "importance": 5,
+      "difficulty": 2,
+      "requires": [],
+      "files": [
+        "tests/overhead.py"
+      ],
+      "objective": "Measure the existing two-step workflow in CLI and persistent MCP.",
+      "acceptance": "Report cold and warm p50/p95, requests, replies, schemas and o200k tokens separately over 30 runs. Use disposable plans, include failures and record environment.",
+      "steps": [
+        "Capture a reproducible baseline with the 22-task seed before changing the protocol.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: routine. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T30_contract",
+      "phase": "v020",
+      "importance": 5,
+      "difficulty": 2,
+      "requires": [],
+      "files": [
+        "docs/workflow.md"
+      ],
+      "objective": "Specify start, progress, finish, resume and consolidated status.",
+      "acceptance": "Examples cover single and parallel work, blocked and stale states, retries, named plans, compact and full replies, and legacy clients. Explicitly separate reported from verified.",
+      "steps": [
+        "Map existing commands to the new interface and freeze request and response fixtures in the document.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: routine. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T31_routing",
+      "phase": "v020",
+      "importance": 5,
+      "difficulty": 2,
+      "requires": [],
+      "files": [
+        "tests/routing_cases.json"
+      ],
+      "objective": "Define portable model recommendation test cases.",
+      "acceptance": "Include missing or retired models, unavailable capability data, overrides, ambiguous tasks, low-effort high-risk work and no suitable model. No fixture requires a vendor.",
+      "steps": [
+        "Write input catalogs and expected advisory outcomes including no recommendation.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: routine. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T32_impact",
+      "phase": "v020",
+      "importance": 5,
+      "difficulty": 2,
+      "requires": [],
+      "files": [
+        "tests/impact_cases.json"
+      ],
+      "objective": "Specify impact and replanning scenarios.",
+      "acceptance": "Cover file and symbol moves, deletion, new files, changed signatures, bodies, docs and requirements, ambiguous paths, dynamic calls and transitive dependents. Distinguish review from invalidation.",
+      "steps": [
+        "Create before and after fixtures with expected questions and preserved evidence.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: routine. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T33_defaults",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T30_contract"
+      ],
+      "files": [
+        "src/planning.rs",
+        "src/model.rs",
+        "tests/defaults.py"
+      ],
+      "objective": "Accept minimal task drafts and infer difficulty.",
+      "acceptance": "Objective and acceptance suffice for a draft. Deterministic IDs, priority, steps and difficulty respect explicit values. Explain uncertainty and preview inferred scope and dependencies before activation. Existing contracts replay unchanged.",
+      "steps": [
+        "Infer from scope, dependencies, ambiguity and risk. Never invent acceptance criteria.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T34_advice",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T31_routing",
+        "T33_defaults"
+      ],
+      "files": [
+        "src/routing.rs",
+        "src/main.rs",
+        "tests/routing.py"
+      ],
+      "objective": "Offer optional capability recommendations at dispatch.",
+      "acceptance": "Run routing cases. User overrides win. Use current host catalog and preferences, refresh on unavailable model, allow abstention. No model lock, hidden paid escalation, scheduling dependency or journal invalidation.",
+      "steps": [
+        "Separate portable recommendations from host selection. Explain suggested class and confidence on demand.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T35_compact",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T29_baseline",
+        "T30_contract"
+      ],
+      "files": [
+        "src/model.rs",
+        "src/main.rs",
+        "tests/compact.py"
+      ],
+      "objective": "Return compact acknowledgements and deltas by default on new operations.",
+      "acceptance": "Keep legacy output and full verbosity. Preserve warnings, errors, revision and required actions. Target 24 tokens total for two successful minimal checkpoint replies.",
+      "steps": [
+        "Separate presentation from recorded state and test retries.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T36_scan",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [
+        "T29_baseline",
+        "T32_impact"
+      ],
+      "files": [
+        "src/adapt.rs",
+        "src/cache.rs",
+        "tests/incremental.py"
+      ],
+      "objective": "Reuse file analysis across operations.",
+      "acceptance": "Compare incremental results to clean scans after same-size edits, restored timestamps, moves, deletions and cache corruption. No missed changes. Measure scan cost.",
+      "steps": [
+        "Cache parsing by content and parser version and deduplicate scans within a request.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T37_context",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [
+        "T29_baseline",
+        "T35_compact"
+      ],
+      "files": [
+        "src/source.rs",
+        "src/model.rs",
+        "tests/context.py",
+        "tests/delta.py"
+      ],
+      "objective": "Reuse unchanged context across unrelated revisions and cache token counts.",
+      "acceptance": "Changed contracts, inherited constraints, selected source or evidence invalidate affected context. Preserve current revision, exact budgets and cold recovery. Benchmark warm MCP and CLI separately.",
+      "steps": [
+        "Use bounded content-keyed caches and retain full context for new sessions.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T38_replan",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 5,
+      "requires": [
+        "T36_scan",
+        "T32_impact"
+      ],
+      "files": [
+        "src/adapt.rs",
+        "src/policy.rs",
+        "src/advanced.rs",
+        "tests/replan.py"
+      ],
+      "objective": "Classify changes and replan affected work automatically.",
+      "acceptance": "Pass impact cases. Repair only proven references, preserve unaffected progress, propagate invalidation through dependencies and ask focused questions for unresolved decisions. Replay produces identical results.",
+      "steps": [
+        "Compute a reviewed impact diff and record safe changes atomically with evidence handling.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning with independent review. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T39_health",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T38_replan",
+        "T35_compact"
+      ],
+      "files": [
+        "src/check.rs",
+        "src/main.rs",
+        "tests/health.py"
+      ],
+      "objective": "Combine status, audit, changes and pending decisions into workspace health.",
+      "acceptance": "Verified tasks plus outstanding file impact show review needed. Distinguish blocked, ready, stale and complete with actionable reasons. Read-only and named-plan safe.",
+      "steps": [
+        "Share one assessment across status and work selection.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T40_progress",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 5,
+      "requires": [
+        "T35_compact",
+        "T38_replan"
+      ],
+      "files": [
+        "src/model.rs",
+        "src/store.rs",
+        "tests/progress.py"
+      ],
+      "objective": "Allow optional checkpoints and atomic step batches.",
+      "acceptance": "Ordinary tasks can submit step evidence at finish. Explicit gates remain mandatory. Test duplicate IDs, stale revisions, partial failure, crash recovery and legacy journal replay.",
+      "steps": [
+        "Validate the full batch before writing one recoverable transaction. Never infer success from an edit.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning with independent review. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T41_cycle",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 5,
+      "requires": [
+        "T39_health",
+        "T40_progress",
+        "T37_context",
+        "T34_advice"
+      ],
+      "files": [
+        "src/main.rs",
+        "src/model.rs",
+        "src/store.rs",
+        "tests/cycle.py"
+      ],
+      "objective": "Deliver start, resume and finish with automatic reconciliation.",
+      "acceptance": "Complete ordinary work in two calls with context, evidence, impact and next suggestions. Preserve leases, trusted checks, manual review, blocked decisions, safe retries and recovery. No silent approval.",
+      "steps": [
+        "Recheck health under the write lock and coordinate state transitions with effect recovery.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning with independent review. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T42_parallel",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 5,
+      "requires": [
+        "T41_cycle"
+      ],
+      "files": [
+        "src/claims.rs",
+        "src/planning.rs",
+        "src/main.rs",
+        "tests/parallel.py"
+      ],
+      "objective": "Reserve compatible tasks in one parallel start and finish independently.",
+      "acceptance": "Default parallel count four, configurable 1\u201332. Race competing workers, stale leases, overlapping files and out-of-order completion. Never double-assign or require Git.",
+      "steps": [
+        "Atomically reserve scoped work and re-evaluate remaining assignments after each finish.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning with independent review. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T43_surface",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T42_parallel"
+      ],
+      "files": [
+        "src/mcp.rs",
+        "src/main.rs",
+        "skills/salem/SKILL.md",
+        "tests/mcp.py"
+      ],
+      "objective": "Simplify CLI discovery and expose a small everyday MCP tool set.",
+      "acceptance": "Plan, start, progress, finish, status, revise and resume discoverable. Advanced tools remain accessible and legacy clients work. Test CLI parity, cancellation and schema token cost.",
+      "steps": [
+        "Introduce compatible profiles and teach agents the minimal workflow.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T44_metrics",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T43_surface"
+      ],
+      "files": [
+        "src/mcp.rs",
+        "src/source.rs",
+        "tests/usage.py"
+      ],
+      "objective": "Provide optional per-task token accounting.",
+      "acceptance": "Separate measured and estimated usage, include retries and schema overhead separately. No prompts stored or telemetry. Disabled path avoids tokenization overhead.",
+      "steps": [
+        "Expose local diagnostics and compare reported usage against captured traffic.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T45_scale",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "T29_baseline",
+        "T36_scan"
+      ],
+      "files": [
+        "tests/scale.py"
+      ],
+      "objective": "Benchmark large and real project workloads.",
+      "acceptance": "Run 1k, 10k and 100k synthetic tasks within explicit resource limits. Record unsupported sizes, memory, scheduling, replay and scan timings. Compare with a real checkout in a disposable copy.",
+      "steps": [
+        "Build deterministic sparse and dense fixtures with bounded runtime.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: standard coding. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    },
+    {
+      "id": "T46_verify",
+      "phase": "v020",
+      "importance": 4,
+      "difficulty": 4,
+      "requires": [
+        "T44_metrics",
+        "T45_scale"
+      ],
+      "files": [
+        "tests/overhead.py",
+        "tests/workflow_e2e.py",
+        "GUIDE.md",
+        "README.md",
+        "SELF_HOST.md"
+      ],
+      "objective": "Verify the integrated workflow and document migration.",
+      "acceptance": "Repeat baseline, report actual savings against 80% output reduction target and two-call goal. Verify legacy recovery, all supported platforms, concurrency and trusted checks. Document misses and obtain independent review.",
+      "steps": [
+        "Run regression and failure matrix, compare equivalent outcomes and update examples without publishing.",
+        "Run regression checks and record evidence against the acceptance criteria."
+      ],
+      "constraints": [
+        "Advisory only: advanced reasoning. Resolve against current host availability at execution. Any model or human may work on this task."
+      ]
+    }
+  ]
+}

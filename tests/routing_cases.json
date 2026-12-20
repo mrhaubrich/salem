@@ -1,0 +1,70 @@
+{
+  "schema": "salem.routing-cases.v1",
+  "cases": [
+    {
+      "id": "available_capability_match",
+      "input": {
+        "task": {"capabilities": ["rust", "tests"], "effort": "standard", "risk": "low", "ambiguity": "low"},
+        "catalog": {"availability": "current", "models": [{"id": "host-a", "available": true, "capabilities": ["rust", "tests"]}, {"id": "host-b", "available": true, "capabilities": ["writing"]}]},
+        "preferences": {}
+      },
+      "expected": {"outcome": "recommend", "model": "host-a", "reason": "capability_match", "confidence": "high", "required": false}
+    },
+    {
+      "id": "missing_model_refresh_then_match",
+      "input": {
+        "task": {"capabilities": ["analysis"], "effort": "standard", "risk": "low", "ambiguity": "low"},
+        "catalog": {"availability": "current", "models": [{"id": "retired-host", "available": false, "capabilities": ["analysis"]}]},
+        "refreshed_catalog": {"availability": "current", "models": [{"id": "host-current", "available": true, "capabilities": ["analysis"]}]},
+        "preferences": {"model": "retired-host"}
+      },
+      "expected": {"outcome": "recommend", "model": "host-current", "reason": "preferred_model_unavailable_refreshed", "confidence": "high", "required": false, "paid_escalation": false}
+    },
+    {
+      "id": "unavailable_capability_data",
+      "input": {
+        "task": {"capabilities": ["security_review"], "effort": "standard", "risk": "high", "ambiguity": "low"},
+        "catalog": {"availability": "unavailable", "models": []},
+        "preferences": {}
+      },
+      "expected": {"outcome": "abstain", "model": null, "reason": "capability_data_unavailable", "confidence": "none", "required": false}
+    },
+    {
+      "id": "user_override_wins",
+      "input": {
+        "task": {"capabilities": ["rust"], "effort": "standard", "risk": "low", "ambiguity": "low"},
+        "catalog": {"availability": "current", "models": [{"id": "host-a", "available": true, "capabilities": ["rust"]}, {"id": "host-b", "available": true, "capabilities": ["rust"]}]},
+        "preferences": {"model": "host-a"},
+        "override": {"model": "host-b"}
+      },
+      "expected": {"outcome": "recommend", "model": "host-b", "reason": "user_override", "confidence": "high", "required": false}
+    },
+    {
+      "id": "ambiguous_task_abstains",
+      "input": {
+        "task": {"capabilities": ["analysis", "implementation"], "effort": "standard", "risk": "medium", "ambiguity": "high"},
+        "catalog": {"availability": "current", "models": [{"id": "host-a", "available": true, "capabilities": ["analysis"]}, {"id": "host-b", "available": true, "capabilities": ["implementation"]}]},
+        "preferences": {}
+      },
+      "expected": {"outcome": "abstain", "model": null, "reason": "task_ambiguous", "confidence": "none", "required": false}
+    },
+    {
+      "id": "low_effort_high_risk",
+      "input": {
+        "task": {"capabilities": ["security_review"], "effort": "low", "risk": "high", "ambiguity": "low"},
+        "catalog": {"availability": "current", "models": [{"id": "host-general", "available": true, "capabilities": ["security_review"]}]},
+        "preferences": {}
+      },
+      "expected": {"outcome": "recommend", "model": "host-general", "reason": "risk_overrides_effort", "confidence": "medium", "required": false, "paid_escalation": false}
+    },
+    {
+      "id": "no_suitable_model",
+      "input": {
+        "task": {"capabilities": ["formal_verification"], "effort": "high", "risk": "high", "ambiguity": "low"},
+        "catalog": {"availability": "current", "models": [{"id": "host-general", "available": true, "capabilities": ["writing", "summarization"]}]},
+        "preferences": {}
+      },
+      "expected": {"outcome": "abstain", "model": null, "reason": "no_suitable_model", "confidence": "none", "required": false, "paid_escalation": false}
+    }
+  ]
+}

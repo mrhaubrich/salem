@@ -1,0 +1,71 @@
+{
+  "format": "salem-impact-cases-v1",
+  "purpose": "Deterministic advisory fixtures for file and symbol impact. Each case supplies literal repository contents before and after an edit, plus prior task state and expected impact. Review calls for inspection. Only unresolved questions need user input. Invalidation makes prior evidence stale even when review is also requested.",
+  "cases": [
+    {
+      "id": "move_exact_provider_and_preserve_unrelated_progress",
+      "before": {
+        "files": {"src/auth.rs": "pub fn authenticate() -> bool { true }\n", "src/client.rs": "use crate::auth::authenticate;\npub fn login() -> bool { authenticate() }\n", "README.md": "Authentication module.\n"},
+        "tasks": [
+          {"id":"AUTH","files":["src/auth.rs"],"provides":["authenticate"],"state":"verified","evidence":"reviewed implementation"},
+          {"id":"CLIENT","files":["src/client.rs"],"uses":["authenticate"],"requires":["AUTH"],"state":"pending"},
+          {"id":"DOC","files":["README.md"],"state":"verified","evidence":"docs checked"},
+          {"id":"FOLLOW","requires":["CLIENT"],"state":"pending"}
+        ]
+      },
+      "after": {"files":{"src/login.rs":"pub fn authenticate() -> bool { true }\n","src/client.rs":"use crate::login::authenticate;\npub fn login() -> bool { authenticate() }\n","README.md":"Authentication module.\n"}},
+      "expected": {"file_moves":[{"from":"src/auth.rs","to":"src/login.rs","match":"exact"}],"questions":[],"review":["CLIENT"],"invalidate":[],"preserve_evidence":["AUTH","DOC"],"unaffected":["DOC"],"transitive_dependents":["FOLLOW"],"rationale":"A confirmed exact move preserves provider evidence. The consumer has a changed file reference requiring review; dependent progress is not invalidated until an incompatible change is established."}
+    },
+    {
+      "id": "deleted_provider_and_added_replacement_is_ambiguous",
+      "before": {"files":{"auth.py":"def authenticate():\n    return True\n","client.py":"from auth import authenticate\n"},"tasks":[{"id":"AUTH","files":["auth.py"],"provides":["authenticate"],"state":"verified","evidence":"verified"},{"id":"CALLER","uses":["authenticate"],"requires":["AUTH"],"state":"verified","evidence":"integration passed"},{"id":"DOWNSTREAM","requires":["CALLER"],"state":"verified","evidence":"reviewed"}]},
+      "after": {"files":{"client.py":"from auth import authenticate\n","src/auth.py":"def authenticate():\n    return True\n","legacy/auth.py":"def authenticate():\n    return True\n"}},
+      "expected":{"file_moves":[{"from":"auth.py","to":null,"match":"ambiguous","candidates":["legacy/auth.py","src/auth.py"]}],"questions":[{"for":"AUTH","ask":"Which candidate, if any, replaces auth.py?"}],"review":["AUTH","CALLER"],"invalidate":[],"preserve_evidence":["CALLER","DOWNSTREAM"],"unaffected":[],"transitive_dependents":["DOWNSTREAM"],"rationale":"The old provider file was deleted and two exact-content candidates exist. Do not select either automatically or invalidate transitive evidence before the replacement is resolved."}
+    },
+    {
+      "id": "signature_change_requires_review_then_can_invalidate",
+      "before":{"files":{"api.ts":"export function lookup(): string { return 'x'; }\n","consumer.ts":"import { lookup } from './api';\nlookup();\n"},"tasks":[{"id":"API","files":["api.ts"],"provides":["lookup"],"state":"verified","evidence":"API verified"},{"id":"CONSUMER","files":["consumer.ts"],"uses":["lookup"],"requires":["API"],"state":"verified","evidence":"consumer checked"},{"id":"APP","requires":["CONSUMER"],"state":"verified","evidence":"app checked"}]},
+      "after":{"files":{"api.ts":"export function lookup(key: string): string { return key; }\n","consumer.ts":"import { lookup } from './api';\nlookup();\n"}},
+      "expected":{"questions":[{"for":"CONSUMER","ask":"Does the changed lookup(key: string) signature remain compatible with this call site?"}],"review":["API","CONSUMER"],"invalidate":[],"preserve_evidence":["APP"],"unaffected":[],"transitive_dependents":["APP"],"rationale":"A signature change is material but static information cannot decide all compatibility cases. Review first; after a confirmed incompatible decision, invalidate consumer and transitive dependent evidence."}
+    },
+    {
+      "id": "body_only_change_reviews_direct_symbol_users",
+      "before":{"files":{"calc.rs":"pub fn total(x: i32) -> i32 { x + 1 }\n","view.rs":"use crate::calc::total;\nfn show() { total(2); }\n","notes.md":"Totals are shown here.\n"},"tasks":[{"id":"CALC","provides":["total"],"state":"verified","evidence":"verified"},{"id":"VIEW","uses":["total"],"requires":["CALC"],"state":"verified","evidence":"checked"},{"id":"NOTES","files":["notes.md"],"state":"verified","evidence":"reviewed"}]},
+      "after":{"files":{"calc.rs":"pub fn total(x: i32) -> i32 { x - 1 }\n","view.rs":"use crate::calc::total;\nfn show() { total(2); }\n","notes.md":"Totals are shown here.\n"}},
+      "expected":{"questions":[{"for":"VIEW","ask":"Does the changed behavior of total affect this caller's expected result?"}],"review":["CALC","VIEW"],"invalidate":[],"preserve_evidence":["NOTES"],"unaffected":["NOTES"],"transitive_dependents":[],"rationale":"The declaration shape is unchanged, while the body behavior changed. Review direct users; unrelated documentation evidence remains valid."}
+    },
+    {
+      "id": "documentation_change_is_review_not_code_invalidation",
+      "before":{"files":{"api.md":"lookup returns a display label.\n","api.rs":"pub fn lookup() -> String { String::new() }\n"},"tasks":[{"id":"DOCS","files":["api.md"],"state":"verified","evidence":"docs approved"},{"id":"API","files":["api.rs"],"provides":["lookup"],"state":"verified","evidence":"tests passed"},{"id":"UI","uses":["lookup"],"requires":["API"],"state":"verified","evidence":"UI checked"}]},
+      "after":{"files":{"api.md":"lookup returns a stable identifier.\n","api.rs":"pub fn lookup() -> String { String::new() }\n"}},
+      "expected":{"questions":[{"for":"UI","ask":"Does the revised documentation change the intended contract for lookup?"}],"review":["DOCS","UI"],"invalidate":[],"preserve_evidence":["API"],"unaffected":["API"],"transitive_dependents":[],"rationale":"Documentation changed the stated contract but code and signature did not. Ask for contract clarification and retain implementation evidence until impact is confirmed."}
+    },
+    {
+      "id": "requirements_change_propagates_invalidation",
+      "before":{"requirements":{"R1":"Users can search by exact title."},"tasks":[{"id":"SEARCH","requirements":["R1"],"state":"verified","evidence":"acceptance passed"},{"id":"INDEX","requires":["SEARCH"],"state":"verified","evidence":"index reviewed"},{"id":"EXPORT","requires":["INDEX"],"state":"verified","evidence":"export verified"},{"id":"HELP","state":"verified","evidence":"help text checked"}]},
+      "after":{"requirements":{"R1":"Users can search by title prefix and rank recent matches first."}},
+      "expected":{"questions":[{"for":"SEARCH","ask":"Confirm the revised search behavior and ranking requirement."}],"review":["SEARCH"],"invalidate":["SEARCH","INDEX","EXPORT"],"preserve_evidence":["HELP"],"unaffected":["HELP"],"transitive_dependents":["INDEX","EXPORT"],"rationale":"The acceptance requirement changed substantively. Its task and dependency descendants become stale; unrelated help evidence remains valid."}
+    },
+    {
+      "id": "new_file_is_unassigned_until_scoped",
+      "before":{"files":{"src/main.rs":"fn main() {}\n"},"tasks":[{"id":"CORE","files":["src/main.rs"],"state":"verified","evidence":"checked"},{"id":"DOC","state":"verified","evidence":"checked"}]},
+      "after":{"files":{"src/main.rs":"fn main() {}\n","src/cache.rs":"pub fn clear() {}\n"}},
+      "expected":{"questions":[{"for":"plan","ask":"Which task owns the new file src/cache.rs, and does it change any existing task's acceptance?"}],"review":[],"invalidate":[],"preserve_evidence":["CORE","DOC"],"unaffected":["CORE","DOC"],"transitive_dependents":[],"rationale":"A newly added unreferenced file has no proven relation to existing tasks. Surface it for planning without resetting unrelated evidence."}
+    },
+    {
+      "id": "dynamic_call_requires_focused_question",
+      "before":{"files":{"registry.py":"def dispatch(name):\n    return globals()[name]()\n","plugin.py":"def run():\n    return 1\n"},"tasks":[{"id":"PLUGIN","files":["plugin.py"],"provides":["run"],"state":"verified","evidence":"verified"},{"id":"REGISTRY","files":["registry.py"],"state":"verified","evidence":"reviewed"},{"id":"INTEGRATION","requires":["REGISTRY","PLUGIN"],"state":"verified","evidence":"integration passed"}]},
+      "after":{"files":{"registry.py":"def dispatch(name):\n    return globals()[name]()\n","plugin.py":"def execute():\n    return 1\n"}},
+      "expected":{"questions":[{"for":"REGISTRY","ask":"Can dynamic dispatch reach the renamed plugin entry point, and should the registry mapping change?"}],"review":["PLUGIN","REGISTRY","INTEGRATION"],"invalidate":[],"preserve_evidence":[],"unaffected":[],"transitive_dependents":["INTEGRATION"],"rationale":"The dynamic lookup cannot be resolved statically. Flag the likely relation and ask a focused question; do not claim a definite break or invalidate evidence before resolution."}
+    },
+    {
+      "id": "confirmed_break_invalidates_transitive_users_only",
+      "before":{"files":{"lib.py":"def parse(text):\n    return text.split(',')\n","direct.py":"from lib import parse\ndef rows(text): return parse(text)\n","report.py":"from direct import rows\ndef report(text): return rows(text)\n","unrelated.py":"def constant(): return 7\n"},"tasks":[{"id":"PARSER","provides":["parse"],"state":"verified","evidence":"verified"},{"id":"DIRECT","uses":["parse"],"requires":["PARSER"],"state":"verified","evidence":"checked"},{"id":"REPORT","uses":["rows"],"requires":["DIRECT"],"state":"verified","evidence":"checked"},{"id":"OTHER","files":["unrelated.py"],"state":"verified","evidence":"checked"}]},
+      "after":{"files":{"lib.py":"def parse(text, separator):\n    return text.split(separator)\n","direct.py":"from lib import parse\ndef rows(text): return parse(text)\n","report.py":"from direct import rows\ndef report(text): return rows(text)\n","unrelated.py":"def constant(): return 7\n"}},
+      "resolution":{"task":"DIRECT","decision":"confirmed incompatible: required separator argument is absent at caller"},
+      "expected":{"questions":[],"review":[],"invalidate":["DIRECT","REPORT"],"preserve_evidence":["OTHER"],"unaffected":["OTHER"],"transitive_dependents":["REPORT"],"rationale":"Once incompatibility is confirmed, invalidate the direct consumer and all dependency descendants. Preserve unrelated task evidence."}
+    },
+    {"id": "symbol_renamed_in_place", "before": {"files": {"client.py": "from api import fetch\n", "api.py": "def fetch(): return 1\n"}, "tasks": [{"id": "API", "files": ["api.py"], "provides": ["fetch"], "state": "verified", "evidence": "API tested"}, {"id": "CLIENT", "files": ["client.py"], "uses": ["fetch"], "requires": ["API"], "state": "verified", "evidence": "client tested"}]}, "after": {"files": {"client.py": "from api import fetch\n", "api.py": "def lookup(): return 1\n"}}, "expected": {"review": ["API", "CLIENT"], "invalidate": [], "questions": [{"for": "API", "ask": "Does lookup replace fetch for existing callers?"}], "preserve_evidence": ["API", "CLIENT"], "unaffected": [], "transitive_dependents": [], "rationale": "The caller still imports fetch. Never rewrite ambiguous references."}},
+    {"id": "deleted_without_replacement", "before": {"files": {"client.py": "from api import fetch\n", "api.py": "def fetch(): return 1\n"}, "tasks": [{"id": "API", "files": ["api.py"], "provides": ["fetch"], "state": "verified", "evidence": "API tested"}, {"id": "CLIENT", "files": ["client.py"], "uses": ["fetch"], "requires": ["API"], "state": "verified", "evidence": "client tested"}]}, "after": {"files": {"client.py": "from api import fetch\n"}}, "expected": {"review": ["CLIENT"], "invalidate": ["API", "CLIENT"], "questions": [{"for": "CLIENT", "ask": "Which interface should replace the deleted API?"}], "preserve_evidence": [], "unaffected": [], "transitive_dependents": [], "rationale": "The caller still imports fetch. Never rewrite ambiguous references."}}
+  ]
+}

@@ -471,6 +471,12 @@ impl State {
             v["revision"].as_u64() == Some(self.revision as u64),
             "revision mismatch"
         );
+        let batch_steps = matches!(op, "progress" | "finish");
+        let op = match op {
+            "finish" => "complete",
+            "progress" => "checkpoint",
+            other => other,
+        };
         if !self.pending_effect.is_null() {
             ensure!(
                 matches!(op, "takeover" | "reconcile" | "next"),
@@ -505,6 +511,17 @@ impl State {
             );
         }
         match op {
+            "_wave" => {
+                ensure!(
+                    !self.has_claims() && self.active.is_none(),
+                    "work already active"
+                );
+                let grants = v["grants"].as_array().context("missing grants")?;
+                ensure!((1..=32).contains(&grants.len()), "invalid batch");
+                for grant in grants {
+                    self.reserve("claim", grant, now)?;
+                }
+            }
             "claim" => self.reserve(op, v, now)?,
             "takeover" if self.has_claims() => self.reserve(op, v, now)?,
             "_defer" => ensure!(self.must_defer(), "invalid deferred claim"),
@@ -643,13 +660,36 @@ impl State {
                 };
                 let p = self.progress.entry(id.clone()).or_default();
                 let total = self.tasks[&id].steps.len();
-                if op == "checkpoint" {
+                if batch_steps {
+                    if let Some(steps) = v.get("steps") {
+                        let steps = steps.as_array().context("steps must be an array")?;
+                        ensure!(
+                            !steps.is_empty() && v.get("step").is_none(),
+                            "expected one nonempty step batch"
+                        );
+                        for item in steps {
+                            ensure!(
+                                p.0 < total && item["step"].as_u64() == Some((p.0 + 1) as u64),
+                                "expected next step"
+                            );
+                            *p = (p.0 + 1, nonempty(item, "note")?);
+                        }
+                    } else if op == "complete" {
+                        ensure!(v.get("step").is_none(), "use steps for partial evidence");
+                        ensure!(
+                            self.tasks[&id].check.is_none() || p.0 == total,
+                            "explicit check requires step evidence"
+                        );
+                        p.0 = total;
+                    }
+                }
+                if op == "checkpoint" && !(batch_steps && v.get("steps").is_some()) {
                     ensure!(
                         v["step"].as_u64() == Some((p.0 + 1) as u64) && p.0 < total,
                         "expected next step"
                     );
                     *p = (p.0 + 1, nonempty(v, "note")?);
-                } else {
+                } else if op != "checkpoint" {
                     let status = if op == "complete" {
                         ensure!(p.0 == total, "unfinished steps");
                         p.1 = nonempty(v, "evidence")?;
@@ -707,6 +747,60 @@ impl State {
         }
         Ok(summary)
     }
+}
+
+/// Project a successful reply only after durable storage. Unknown fields are
+/// preserved so new diagnostics cannot silently disappear in compact mode.
+pub(crate) fn present(op: &str, mut reply: Value, compact: bool) -> Value {
+    if !compact
+        || !matches!(
+            op,
+            "checkpoint"
+                | "complete"
+                | "block"
+                | "next"
+                | "claim"
+                | "verify"
+                | "unblock"
+                | "progress"
+                | "finish"
+                | "start"
+                | "resume"
+        )
+    {
+        return reply;
+    }
+    let Some(map) = reply.as_object_mut() else {
+        return reply;
+    };
+    for field in [
+        "states",
+        "milestones",
+        "policy",
+        "progress",
+        "reported",
+        "worker",
+    ] {
+        map.remove(field);
+    }
+    if !matches!(op, "next" | "claim" | "start" | "resume") {
+        map.remove("active");
+        map.remove("claims");
+    }
+    if matches!(op, "progress" | "checkpoint") {
+        map.remove("ready");
+        map.remove("complete");
+    }
+    for field in ["lease_until", "pending_effect", "linked_tasks"] {
+        if map
+            .get(field)
+            .is_some_and(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty))
+        {
+            map.remove(field);
+        }
+    }
+    map.insert("ok".into(), json!(true));
+    reply
 }
 
 #[cfg(test)]
