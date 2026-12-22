@@ -1,0 +1,100 @@
+{
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "T53",
+      "objective": "Repository and child project views",
+      "phase": "monorepo",
+      "acceptance": "Route via directory, summarize progress and dependencies, inherit decisions, preserve existing state on mapping migration",
+      "files": [
+        "src/model.rs",
+        "src/projects.rs",
+        "src/adapt.rs",
+        "src/policy.rs",
+        "src/planning.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Repository and child project views"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T54",
+      "objective": "Concurrent project selection",
+      "phase": "monorepo",
+      "acceptance": "Honor project and phase across CLI and MCP, shared scopes, review holds, verified dependencies and replay",
+      "files": [
+        "src/store.rs",
+        "src/workflow.rs",
+        "src/mcp.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Concurrent project selection"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T55",
+      "objective": "Migrate distinct named plans",
+      "phase": "monorepo",
+      "acceptance": "Provide a reviewable combined plan without modifying old journals. Avoid silent collisions",
+      "files": [
+        "src/combine.rs",
+        "src/main.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Migrate distinct named plans"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T56",
+      "objective": "Coordinate two computers",
+      "phase": "monorepo",
+      "acceptance": "Document and test two computer workflow and source synchronization boundaries",
+      "files": [
+        "GUIDE.md"
+      ],
+      "requires": [],
+      "steps": [
+        "Coordinate two computers"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T57",
+      "objective": "Verify release and migration",
+      "phase": "monorepo",
+      "acceptance": "Run compatibility, conflict, migration and platform tests and publish checksummed archives",
+      "files": [
+        "tests/monorepo.py",
+        "README.md",
+        "CHANGELOG.md",
+        "Cargo.toml",
+        "Cargo.lock",
+        "tests/package.py",
+        "scripts/install.sh",
+        "scripts/install.ps1",
+        ".github/workflows/check.yml"
+      ],
+      "requires": [
+        "T53",
+        "T54",
+        "T55",
+        "T56"
+      ],
+      "steps": [
+        "Verify release and migration"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    }
+  ]
+}

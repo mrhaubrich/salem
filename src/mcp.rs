@@ -15,6 +15,11 @@ fn tools() -> Vec<Value> {
         ("changes","Preview file and declaration impacts without applying them",vec![]),
         ("refresh","Record external changes and hold affected work for review",vec!["revision"]),
         ("resolve","Retain a reviewed contract with evidence after a file change",vec!["revision","id","evidence"]),
+        ("combine","Preview a new project plan from named plan exports",vec!["plan_id","sources"]),
+        ("sync-export","Export a completed offline task report",vec!["id","base_revision"]),
+        ("sync-preview","Review a peer report against local work",vec!["report"]),
+        ("sync-apply","Accept a reviewed report pending local verification",vec!["report","revision","review"]),
+        ("projects","Inspect project progress and cross-project prerequisites",vec![]),
         ("status","Inspect the current plan",vec![]),
         ("audit","Inspect stale verification inputs",vec![]),
         ("detect","List planning source candidates",vec![]),
@@ -36,7 +41,8 @@ fn tools() -> Vec<Value> {
         let mut props=json!({});
         for &key in &required {
             props[key]=match key{
-                "revision"|"step"=>json!({"type":"integer","minimum":0}),
+                "revision"|"base_revision"|"step"=>json!({"type":"integer","minimum":0}),
+                "sources"|"report"=>json!({"type":"object"}),
                 _=>json!({"type":"string"}),
             };
         }
@@ -63,8 +69,10 @@ fn tools() -> Vec<Value> {
             props["format"]=json!({"type":"string","enum":["auto","json","toon","tokens"]});
         }
         props["plan_id"]=json!({"type":"string"});
+        if matches!(name,"status"|"batch"|"projects"|"next"){props["project"]=json!({"type":"string"});}
+        if matches!(name,"batch"|"next"){props["phase"]=json!({"type":"string"});}
         if matches!(name,"intent"|"reconcile"|"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
-        if name!="preview" && required.contains(&"revision") { props["operation_id"]=json!({"type":"string"}); }
+        if !matches!(name,"preview"|"sync-apply") && required.contains(&"revision") { props["operation_id"]=json!({"type":"string"}); }
         if name=="context" {
             props["symbols"]=json!({"type":"array","items":{"type":"string"}});
             props["session"]=json!({"type":"string","minLength":1,"maxLength":128});
@@ -80,6 +88,7 @@ fn tools() -> Vec<Value> {
                     "importance":{"type":"integer","minimum":1,"maximum":5},
                     "difficulty":{"type":"integer","minimum":1,"maximum":5}}}});
             props["registry"]=json!({"type":"object"});
+            props["projects"]=json!({"type":"object"});
             props["policy"]=json!({"type":"string","enum":["global","strict","adaptive"]});
             let task=&mut props["tasks"]["items"]["properties"];
             task["origin"]=json!({"type":"object"});
@@ -144,6 +153,8 @@ fn everyday_tools() -> Vec<Value> {
         });
         let mut required = Vec::new();
         if name == "start" {
+            props["project"] = json!({"type":"string"});
+            props["phase"] = json!({"type":"string"});
             props["limit"] = json!({"type":"integer","minimum":1,"maximum":32});
             props["parallel"] = json!({"oneOf":[{"const":true},props["limit"]]});
         } else {

@@ -10,10 +10,14 @@ mod claims;
 mod decisions;
 #[path = "merge.rs"]
 mod merge;
+#[path = "offline.rs"]
+mod offline;
 #[path = "planning.rs"]
 mod planning;
 #[path = "policy.rs"]
 mod policy;
+#[path = "projects.rs"]
+mod projects;
 #[path = "source.rs"]
 pub(crate) mod source;
 use anyhow::{bail, ensure, Context, Result};
@@ -78,6 +82,10 @@ pub struct State {
     tracking: adapt::Tracking,
     #[serde(default)]
     claims: BTreeMap<String, claims::Claim>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    projects: BTreeMap<String, projects::Project>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    project_owners: BTreeMap<String, String>,
     import_base: Vec<Task>,
     registry: Value,
     #[serde(skip)]
@@ -116,6 +124,7 @@ impl State {
         ensure!(self.tasks.is_empty(), "plan already exists");
         let tasks: Vec<Task> = serde_json::from_value(v["tasks"].clone())?;
         ensure!(!tasks.is_empty(), "empty plan");
+        self.map_projects(v, &tasks)?;
         self.contracts(v, &tasks)?;
         self.configure(v, &tasks)?;
         for t in tasks {
@@ -295,6 +304,9 @@ impl State {
             parent = t.parent.as_ref();
         }
         let mut data = json!(task);
+        if self.mapped() {
+            data["project"] = json!(self.owner(id));
+        }
         if let Some(review) = self.tracking.review.get(id) {
             data["needs_review"] = json!(review);
         }
@@ -500,6 +512,7 @@ impl State {
                 matches!(
                     op,
                     "claim"
+                        | "_wave"
                         | "checkpoint"
                         | "block"
                         | "complete"
@@ -515,7 +528,7 @@ impl State {
         match op {
             "_wave" => {
                 ensure!(
-                    !self.has_claims() && self.active.is_none(),
+                    (!self.has_claims() || self.mapped()) && self.active.is_none(),
                     "work already active"
                 );
                 let grants = v["grants"].as_array().context("missing grants")?;
@@ -526,6 +539,7 @@ impl State {
             }
             "claim" => self.reserve(op, v, now)?,
             "takeover" if self.has_claims() => self.reserve(op, v, now)?,
+            "_report" => self.accept_report(v)?,
             "_defer" => ensure!(self.must_defer(), "invalid deferred claim"),
             "refresh" => {
                 ensure!(
@@ -746,6 +760,9 @@ impl State {
         }
         if !self.tracking.review.is_empty() {
             summary["needs_review"] = json!(self.tracking.review);
+        }
+        if self.mapped() {
+            summary["projects"] = self.project_view(&summary["ready"]);
         }
         Ok(summary)
     }

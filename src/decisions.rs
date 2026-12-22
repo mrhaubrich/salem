@@ -66,6 +66,13 @@ impl State {
                 applicable.insert(current.to_owned());
             }
         }
+        if self.mapped() {
+            applicable.retain(|id| {
+                defs[id]
+                    .get("project")
+                    .is_none_or(|p| p == self.owner(&task.id))
+            });
+        }
         applicable
     }
 

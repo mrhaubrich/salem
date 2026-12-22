@@ -1,7 +1,7 @@
 #!/bin/sh
 # Download a pinned Salem release, or use an already downloaded release directory.
 set -eu
-version=0.3.0
+version=0.4.0
 repo=mrhaubrich/salem
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) platform=linux-x86_64 ;;

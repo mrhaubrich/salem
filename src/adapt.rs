@@ -30,7 +30,7 @@ pub(super) struct Tracking {
     pub(super) review: BTreeMap<String, Vec<Value>>,
 }
 
-fn safe(file: &str) -> bool {
+pub(super) fn safe(file: &str) -> bool {
     let p = Path::new(file);
     !file.is_empty()
         && !file.contains('\\')
@@ -405,7 +405,11 @@ fn retarget(t: &mut Task, from: &str, to: &str) {
 
 impl State {
     pub(crate) fn export_plan(&self) -> Value {
-        json!({"revision":0,"policy":self.policy,"tasks":self.original,"registry":self.registry})
+        let mut plan = json!({"revision":0,"policy":self.policy,"tasks":self.original,"registry":self.registry});
+        if self.mapped() {
+            plan["projects"] = json!(self.projects);
+        }
+        plan
     }
     pub(super) fn resolve(&mut self, args: &Value) -> Result<()> {
         let id = nonempty(args, "id")?;

@@ -68,6 +68,10 @@ Run audit before resuming. Stop on stale checks or unclear ownership. Never auto
 Use changes to inspect external edits. Use refresh between tasks to record impacts. A checkpoint saves
 progress only. Restore matching source files and the journal before resuming on another machine.
 
+## Monorepos
+
+Check projects and the selected plan ID. Use repository-relative file paths, shared prerequisites and the project or phase selector on batch/start. Scoped starts return assignments. Reuse the returned worker and ID. Review cross-project impacts before proceeding. Preview project mapping patches first. Combining exported plans starts pending tasks in a new journal. Offline peers must agree on disjoint work at a common revision. Transfer source separately and review sync-preview conflicts and evidence before sync-apply. Never merge event files or trust peer verification.
+
 ## Advanced tools
 
 Validate requirement and decision IDs against a registry if available. Use the `decisions` CLI/MCP operation with `id`, `q` or `task` to inspect records. Search/task results are compact; an ID lookup includes the rationale and supersession history. Task context carries applicable accepted project and architecture decisions, module decisions whose relative path prefix matches task files, and task decisions explicitly referenced by the task. Read `warnings` for declared conflicts between applicable accepted decisions. Do not resolve a conflict silently: hold affected work and ask the user which decision governs, explaining the consequences. Request context with symbols

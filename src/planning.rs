@@ -14,7 +14,7 @@ fn bound(args: &Value, name: &str, default: u64, max: u64) -> Result<u64> {
 }
 
 // Declared paths are lexical scopes. Do not resolve a worker's future files on disk.
-fn scope(raw: &str) -> Option<PathBuf> {
+pub(super) fn scope(raw: &str) -> Option<PathBuf> {
     let name = raw.replace('\\', "/").to_lowercase();
     let mut out = PathBuf::new();
     if name.starts_with('/') || name.contains(':') || name.chars().any(char::is_control) {
@@ -42,7 +42,9 @@ impl State {
             "finish reservations before previewing revisions"
         );
         let full = args.get("tasks").is_some();
-        let partial = args.get("upsert").is_some() || args.get("remove").is_some();
+        let partial = !full && args.get("projects").is_some()
+            || args.get("upsert").is_some()
+            || args.get("remove").is_some();
         ensure!(full != partial, "provide tasks or a patch");
         let mut next = self.clone();
         let affected = if full {
@@ -114,7 +116,7 @@ impl State {
         }
         Ok(
             json!({"preview":true,"operation":if full {"revise"} else {"patch"},
-            "causes":causes,"added":added,"removed":removed,"changed":changed,"indirect":downstream,
+            "projects":if next.mapped(){next.project_view(&json!(next.ready()?))}else{Value::Null},"causes":causes,"added":added,"removed":removed,"changed":changed,"indirect":downstream,
             "registry_changed":self.registry != next.registry,"policy":next.policy,
             "progress_at_risk":lost,"ready":next.ready()?}),
         )
@@ -133,6 +135,23 @@ impl State {
         let limit = bound(args, "limit", 4, 32)?.min(workers);
         let budget = bound(args, "effort_budget", u64::MAX, u64::MAX)?;
         let mut ranking = self.ranked()?;
+        let project = args["project"].as_str();
+        let phase = args
+            .get("phase")
+            .map(|p| p.as_str().context("invalid phase"))
+            .transpose()?;
+        if let Some(p) = phase {
+            ensure!(self.phases.iter().any(|v| v == p), "unknown phase");
+        }
+        let matches = |id: &str| {
+            project.is_none_or(|p| p == "*" || self.owner(id) == p)
+                && phase.is_none_or(|p| self.tasks[id].phase == p)
+        };
+        ensure!(
+            self.active.as_deref().is_none_or(matches),
+            "another task active, finish or block it first"
+        );
+        ranking.retain(|r| matches(r["id"].as_str().unwrap()));
         match args.get("profile").map(Value::as_str) {
             None | Some(Some("default")) => {}
             Some(Some("shortest")) => {

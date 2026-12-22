@@ -43,6 +43,7 @@ jobs:
       - run: python3 tests/mcp.py
       - run: python3 tests/context.py
       - run: python3 tests/decisions.py
+      - run: python3 tests/monorepo.py
       - run: python3 tests/recovery.py
       - run: python3 tests/upgrade.py
       - run: python3 tests/registry.py
@@ -62,7 +63,7 @@ jobs:
           python3 tests/wave_benchmark.py
           mkdir -p dist/salem
           install -m 0755 target/release/salem dist/salem/salem
-          cp README.md GUIDE.md CHANGELOG.md LICENSE SECURITY.md dist/salem/
+          cp README.md GUIDE.md MONOREPO.md CHANGELOG.md LICENSE SECURITY.md dist/salem/
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
@@ -117,6 +118,7 @@ jobs:
       - run: python tests/workflow_e2e.py
       - run: python tests/surface.py
       - run: python tests/decisions.py
+      - run: python tests/monorepo.py
       - if: runner.os == 'macOS'
         run: python tests/features.py
       - name: Build and exercise native installer
@@ -134,7 +136,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'T52: publish v0.3.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'T57: publish v0.4.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -173,6 +175,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.3.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.3.0" \
-            --notes "Structured decisions include rationale, scope and supersession; Salem validates and surfaces conflicts that decisions explicitly declare. CLI and MCP provide decision lookup, scoped compact context and decision suggestions through the Salem skill. Linux x86-64, macOS Apple Silicon and Intel, Windows x64. Back up the complete .salem journal and keep the matching previous executable before upgrading; restore both together for rollback. See CHANGELOG.md and GUIDE.md for details."
+          gh release create v0.4.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.4.0" \
+            --notes "Monorepo project routing, reviewed migration and offline report exchange. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."

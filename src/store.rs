@@ -33,6 +33,9 @@ fn hash(v: &Value) -> String {
 }
 
 fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
+    load_prefix(dir, cache, None)
+}
+fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State, blake3::Hasher)> {
     let mut state = State::default();
     let mut paths = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -42,8 +45,12 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         }
     }
     paths.sort();
+    if let Some(n) = limit {
+        ensure!((1..=paths.len()).contains(&n), "invalid base revision");
+        paths.truncate(n);
+    }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/6");
+    fingerprint.update(b"salem/cache/7");
     let snapshot = if cache
         .parent()
         .unwrap()
@@ -86,14 +93,23 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=6)),
+                && matches!(body["schema"].as_u64(), Some(1..=7)),
             "invalid event"
         );
+        let schema = if body["schema"] == 7 {
+            &body["format"]
+        } else {
+            &body["schema"]
+        };
+        ensure!(
+            matches!(schema.as_u64(), Some(1..=6)),
+            "invalid event format"
+        );
         let before_claim = matches!(body["op"].as_str(), Some("next" | "_defer"));
-        if body["schema"] == 3 && before_claim {
+        if *schema == 3 && before_claim {
             state.adapt(&body["analysis"])?;
         }
-        if body["schema"] != 1 && body["op"] == "next" {
+        if *schema != 1 && body["op"] == "next" {
             state.replay_choice = Some(
                 body["selected"]
                     .as_str()
@@ -101,28 +117,25 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
                     .to_string(),
             );
         }
-        if body["schema"] == 6 && body.get("analysis").is_some() {
+        if *schema == 6 && body.get("analysis").is_some() {
             state.adapt(&body["analysis"])?;
         }
         let registry_edit = matches!(body["op"].as_str(), Some("patch" | "revise"));
-        let now = if body["schema"] == 6
-            || body["schema"] == 4
-            || body["schema"] == 5 && !registry_edit
-        {
+        let now = if *schema == 6 || *schema == 4 || *schema == 5 && !registry_edit {
             body["issued"]
                 .as_u64()
                 .ok_or_else(|| anyhow::anyhow!("missing reservation time"))?
         } else {
             0
         };
-        state.legacy_registry_reset = registry_edit && body["schema"] != 5;
+        state.legacy_registry_reset = registry_edit && *schema != 5;
         state.apply_at(body["op"].as_str().unwrap_or(""), &body["args"], now)?;
         state.legacy_registry_reset = false;
-        if body["schema"] == 5 && body["op"] == "claim" {
+        if *schema == 5 && body["op"] == "claim" {
             state.bind_assignment(&body["args"])?;
         }
-        if matches!(body["schema"].as_u64(), Some(4 | 5)) && body.get("analysis").is_some()
-            || body["schema"] == 3 && !before_claim
+        if matches!(schema.as_u64(), Some(4 | 5)) && body.get("analysis").is_some()
+            || *schema == 3 && !before_claim
         {
             state.adapt(&body["analysis"])?;
         }
@@ -133,6 +146,23 @@ fn load(dir: &Path, cache: &Path) -> Result<(State, blake3::Hasher)> {
         state.digest = digest;
     }
     Ok((state, fingerprint))
+}
+
+fn exchange(
+    state: &State,
+    base: &Path,
+    dir: &Path,
+    cache: &Path,
+    args: &Value,
+    export: bool,
+) -> Result<Value> {
+    let source = if export { args } else { &args["report"] };
+    let revision = source["base_revision"]
+        .as_u64()
+        .and_then(|r| usize::try_from(r).ok())
+        .ok_or_else(|| anyhow::anyhow!("missing base_revision"))?;
+    let ancestor = load_prefix(dir, cache, Some(revision))?.0;
+    state.exchange(base, &ancestor, args, export)
 }
 
 pub fn run(op: &str, args: &Value) -> Result<Value> {
@@ -175,6 +205,9 @@ pub(crate) fn run_controlled(
         args.is_object() || args.is_null(),
         "expected object arguments"
     );
+    if op == "combine" {
+        return crate::combine::combine(args);
+    }
     if op == "draft" {
         return State::draft(args);
     }
@@ -198,6 +231,9 @@ pub(crate) fn run_controlled(
                 | "status"
                 | "context"
                 | "decisions"
+                | "projects"
+                | "sync-export"
+                | "sync-preview"
                 | "impact"
                 | "simulate"
         );
@@ -320,6 +356,31 @@ pub(crate) fn run_controlled(
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
+        if matches!(op, "sync-export" | "sync-preview") {
+            return exchange(&state, base, &dir, &cache, args, op == "sync-export");
+        }
+        let mut routed = Cow::Borrowed(args);
+        if matches!(op, "batch" | "status" | "health" | "projects") {
+            if let Some(p) = state.selector(base, &cwd, args)? {
+                routed.to_mut()["project"] = json!(p);
+            }
+        }
+        let args = routed.as_ref();
+        if op == "projects" || (matches!(op, "health" | "status") && state.mapped()) {
+            let mut view = if op == "health" {
+                crate::workflow::health(&state, base)?
+            } else {
+                state.summary()?
+            };
+            if op == "projects" {
+                view = json!({"revision":state.revision,"projects":view["projects"],"claims":view["claims"],"needs_review":view["needs_review"]});
+            }
+            if let Some(name) = args["project"].as_str().filter(|s| *s != "*") {
+                view["selected_project"] = json!(name);
+                view["project_status"] = view["projects"][name].clone();
+            }
+            return Ok(view);
+        }
         if op == "health" {
             return crate::workflow::health(&state, base);
         }
@@ -368,6 +429,38 @@ pub(crate) fn run_controlled(
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
     let before = state.revision;
+    let imported_report;
+    let (op, args) = if op == "sync-apply" {
+        let preview = exchange(&state, base, &dir, &cache, args, false)?;
+        ensure!(
+            args["revision"] == before && args["review"] == preview["review"],
+            "stale review, run sync-preview"
+        );
+        ensure!(
+            preview["conflicts"] == json!([]),
+            "offline conflicts, run sync-preview"
+        );
+        imported_report = json!({"revision":before,"id":preview["id"],"evidence":preview["evidence"],"report":args["report"],"review":args["review"]});
+        ("_report", &imported_report)
+    } else {
+        (op, args)
+    };
+    let mapped_before = state.mapped();
+    let mut routed = Cow::Borrowed(args);
+    let mut op = op;
+    let mut scoped = false;
+    if matches!(op, "start" | "wave" | "next") {
+        if let Some(p) = state.selector(base, &cwd, args)? {
+            routed.to_mut()["project"] = json!(p);
+        }
+        scoped =
+            routed["project"].as_str().is_some_and(|p| p != "*") || args.get("phase").is_some();
+        if scoped && op == "start" {
+            op = "wave";
+            routed.to_mut()["limit"] = json!(1);
+        }
+    }
+    let args = routed.as_ref();
     let everyday = matches!(op, "start" | "wave" | "finish" | "progress");
     let starting = op == "start";
     let wave = op == "wave";
@@ -401,9 +494,14 @@ pub(crate) fn run_controlled(
                 ensure!(!wave, "work already active");
                 return crate::workflow::resume(&state, base, args);
             }
-            ensure!(!state.has_claims(), "resume or finish reserved work");
+            ensure!(
+                !state.has_claims() || (scoped && state.mapped()),
+                "resume or finish reserved work"
+            );
             let health = crate::workflow::health(&state, base)?;
-            if health["health"] != "ready" && health["health"] != "review_needed"
+            if !(health["health"] == "ready"
+                || health["health"] == "review_needed"
+                || scoped && state.mapped() && health["health"] == "active")
                 || health["health"] == "review_needed"
                     && (wave
                         || health.get("affected").is_none()
@@ -425,7 +523,7 @@ pub(crate) fn run_controlled(
                 let ids = batch["ids"].as_array().unwrap();
                 if ids.is_empty() {
                     return Ok(
-                        json!({"revision":before,"assignments":[],"required_action":"declare disjoint file scopes"}),
+                        json!({"revision":before,"assignments":[],"reasons":batch["reasons"],"required_action":"inspect prerequisites and file scopes"}),
                     );
                 }
                 let owner = request
@@ -573,6 +671,12 @@ pub(crate) fn run_controlled(
     } else {
         (op, args)
     };
+    if scoped && op == "next" {
+        let selected = state.scoped_next(args)?;
+        if state.active_id().is_none() {
+            state.replay_choice = Some(selected);
+        }
+    }
     state.apply_at(op, args, now)?;
     if git_claim && state.revision != before {
         state.bind_assignment(args)?;
@@ -580,14 +684,24 @@ pub(crate) fn run_controlled(
     if state.revision != before
         && matches!(
             op,
-            "plan" | "complete" | "finish" | "refresh" | "patch" | "revise" | "_merged" | "block"
+            "plan"
+                | "_report"
+                | "complete"
+                | "finish"
+                | "refresh"
+                | "patch"
+                | "revise"
+                | "_merged"
+                | "block"
         )
     {
-        let scan = matches!(op, "complete" | "finish" | "refresh" | "block");
+        let scan = matches!(op, "_report" | "complete" | "finish" | "refresh" | "block");
         let delta = state.observe(
             base,
             scan,
-            if matches!(op, "complete" | "finish") {
+            if op == "_report" {
+                args["id"].as_str()
+            } else if matches!(op, "complete" | "finish") {
                 active.as_deref()
             } else {
                 None
@@ -669,6 +783,10 @@ pub(crate) fn run_controlled(
             if let Some(snapshot) = snapshot {
                 result["snapshot"] = snapshot;
             }
+        }
+        if mapped_before || state.mapped() {
+            body["format"] = body["schema"].clone();
+            body["schema"] = json!(7);
         }
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));

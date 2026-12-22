@@ -1,5 +1,12 @@
 # Salem changelog
 
+## 0.4.0
+
+- Map child projects to repository directories, view progress and external prerequisites, filter by phase, and reserve disjoint work across children. Share decisions or restrict a decision to a child.
+- Preview and apply a mapping without replacing an existing plan. Combine separate exports into a reviewed new plan with pending tasks and namespaced IDs.
+- Exchange offline completion reports against a common base with conflict detection, review and local verification. Source synchronization is separate.
+- Back up source and journals first. Mapped plans use event schema 7. Upgrade all writers and see [MONOREPO.md](MONOREPO.md) for migration and rollback.
+
 ## 0.3.0
 
 - Record structured decisions with rationale, scope and supersession. Validate and surface conflicts explicitly declared between applicable accepted decisions. Provide CLI and MCP decision lookup, compact task context scoped to applicable decisions, and decision suggestions through the Salem skill.

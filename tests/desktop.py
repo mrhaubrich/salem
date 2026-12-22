@@ -17,7 +17,7 @@ exe = 'salem.exe' if os.name == 'nt' else 'salem'
 stage = Path('dist/salem')
 stage.mkdir(parents=True)
 shutil.copy2(Path('target/release')/exe, stage/exe)
-for file in ['README.md', 'GUIDE.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md']:
+for file in ['README.md', 'GUIDE.md', 'MONOREPO.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md']:
     shutil.copy2(file, stage/file)
 for folder in ['skills', 'examples']:
     shutil.copytree(folder, stage/folder)

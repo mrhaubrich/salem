@@ -37,6 +37,18 @@ impl State {
             }
             if kind == "decisions" {
                 validate_decisions(defs)?;
+                if self.mapped() {
+                    for record in defs.values() {
+                        if let Some(project) = record.get("project") {
+                            ensure!(
+                                project
+                                    .as_str()
+                                    .is_some_and(|name| self.projects.contains_key(name)),
+                                "unknown decision project"
+                            );
+                        }
+                    }
+                }
                 ensure!(
                     defs.iter().all(|(id, value)| {
                         used.contains(id)
@@ -60,13 +72,20 @@ impl State {
         .into_iter()
         .any(|(kind, ids)| {
             let relevant: BTreeSet<String> = if kind == "decisions" {
-                self.applicable_decisions(task)
+                self.applicable_decisions(self.tasks.get(&task.id).unwrap_or(task))
                     .union(&next.applicable_decisions(task))
                     .cloned()
                     .collect()
             } else {
                 ids.iter().cloned().collect()
             };
+            if kind == "decisions"
+                && (self.mapped() || next.mapped())
+                && self.applicable_decisions(self.tasks.get(&task.id).unwrap_or(task))
+                    != next.applicable_decisions(task)
+            {
+                return true;
+            }
             relevant
                 .iter()
                 .any(|id| self.registry[kind].get(id) != next.registry[kind].get(id))

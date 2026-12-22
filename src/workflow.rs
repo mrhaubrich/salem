@@ -133,7 +133,7 @@ pub fn health(state: &State, base: &Path) -> Result<Value> {
         out["changes"] = changes["changes"].clone();
         out["affected"] = changes["affected"].clone();
     }
-    for k in ["needs_review", "claims", "pending_effect"] {
+    for k in ["projects", "needs_review", "claims", "pending_effect"] {
         if !summary[k].is_null() {
             out[k] = summary[k].clone();
         }

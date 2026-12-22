@@ -136,7 +136,18 @@ impl State {
         if candidate.get("registry").is_none() {
             candidate["registry"] = self.registry.clone();
         }
+        if candidate.get("projects").is_none() && self.mapped() {
+            candidate["projects"] = json!(self.projects);
+        }
         next.plan(&candidate)?;
+        if self.mapped() && !next.mapped() {
+            ensure!(
+                !next.registry["decisions"]
+                    .as_object()
+                    .is_some_and(|d| d.values().any(|v| v.get("project").is_some())),
+                "cannot remove mappings with project-specific decisions"
+            );
+        }
         self.validate_registry_update(&next)?;
         let mut changed = BTreeSet::new();
         // Old journals could select any formerly verified task after a registry edit.

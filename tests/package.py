@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
-    assert version == '0.3.0'
+    assert version == '0.4.0'
     lock = tomllib.loads(Path('Cargo.lock').read_text())
     assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
     assert f'version={version}' in Path('scripts/install.sh').read_text()
@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory() as tmp:
     init = json.dumps(dict(jsonrpc='2.0', id=1, method='initialize', params={}))
     reply = subprocess.check_output([binary, 'mcp'], cwd=tmp, input=init+'\n', text=True)
     assert json.loads(reply)['result']['serverInfo']['version'] == version
-    for name in ['CHANGELOG.md', 'GUIDE.md', 'LICENSE', 'SECURITY.md', 'README.md']:
+    for name in ['CHANGELOG.md', 'GUIDE.md', 'MONOREPO.md', 'LICENSE', 'SECURITY.md', 'README.md']:
         assert (binary.parent/name).read_bytes() == Path(name).read_bytes()
     records = json.loads((binary.parent/'dependencies.json').read_text())
     locked = tomllib.loads(Path('Cargo.lock').read_text())['package']

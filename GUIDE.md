@@ -4,7 +4,11 @@
 
 Build with `cargo build --release --locked` on Linux. Put the binary in its permanent location before generating a client entry. Choose an existing private configuration directory. Run `salem client codex preview /absolute/path/config.toml`. Review the entry and backup location. Use the same command with `install` or `remove`. The installer creates an external recovery backup under ~/.local/state/salem/backups, keeps unrelated settings and refuses to overwrite an existing entry or undo later edits. Recovery copies can contain private settings. Keep this directory private. Configurations must be valid TOML for codex or strict JSON for claude, copilot, vscode and opencode. JSON comments and trailing commas are unsupported. Never point the installer at an untrusted profile.
 
-### Installer agent setup
+### Monorepos
+
+See [Monorepo migration and offline coordination](MONOREPO.md) for project maps, separate plan exports, scoped reservations and exchanging completed reports. Keep one authoritative integration journal. Never merge event directories.
+
+## Installer agent setup
 
 The repository installers check for these existing user directories. They skip absent profiles and never search the current project for agent settings.
 
