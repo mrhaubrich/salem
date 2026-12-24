@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as d:
     shutil.rmtree(root/'.salem/cache')
     assert run('status')['active']['step']==2
     assert all(p.read_bytes()==(events/p.name).read_bytes() for p in source.iterdir())
-    assert json.loads((events/'00000004.json').read_text())['body']['schema']==2
+    assert json.loads((events/'00000004.json').read_text())['body']['schema']==8
     first=events/'00000001.json'
     first.write_text(first.read_text().replace('"schema":1','"schema":1,"schema":1'))
     run('status',True)

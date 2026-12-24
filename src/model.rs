@@ -2,6 +2,8 @@
 mod adapt;
 #[path = "advanced.rs"]
 mod advanced;
+#[path = "capabilities.rs"]
+pub(crate) mod capabilities;
 #[path = "check.rs"]
 pub(crate) mod check;
 #[path = "claims.rs"]
@@ -34,6 +36,16 @@ pub struct Task {
     acceptance: String,
     steps: Vec<String>,
     requires: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dependencies: Vec<capabilities::Edge>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared_resources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    read_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    execution: Option<capabilities::Platforms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verification: Option<capabilities::Platforms>,
     importance: u8,
     difficulty: u8,
     #[serde(default)]
@@ -78,6 +90,8 @@ fn unit_effort() -> u32 {
 pub struct State {
     #[serde(skip)]
     pub(crate) replay_choice: Option<String>,
+    #[serde(skip)]
+    pub(crate) grant_machine: Option<String>,
     #[serde(default)]
     tracking: adapt::Tracking,
     #[serde(default)]
@@ -86,6 +100,10 @@ pub struct State {
     projects: BTreeMap<String, projects::Project>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     project_owners: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    proofs: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    report_keys: BTreeMap<String, String>,
     import_base: Vec<Task>,
     registry: Value,
     #[serde(skip)]
@@ -108,6 +126,8 @@ pub struct State {
     progress: BTreeMap<String, (usize, String)>,
     active: Option<String>,
     pub revision: usize,
+    #[serde(default)]
+    pub(crate) schema: u64,
     pub digest: String,
 }
 
@@ -120,6 +140,12 @@ fn nonempty(v: &Value, k: &str) -> Result<String> {
 }
 
 impl State {
+    fn new_report(&mut self, id: &str) {
+        self.proofs.remove(id);
+        if !self.tasks[id].targets().is_empty() {
+            self.report_keys.insert(id.to_owned(), self.digest.clone());
+        }
+    }
     fn plan(&mut self, v: &Value) -> Result<()> {
         ensure!(self.tasks.is_empty(), "plan already exists");
         let tasks: Vec<Task> = serde_json::from_value(v["tasks"].clone())?;
@@ -127,7 +153,8 @@ impl State {
         self.map_projects(v, &tasks)?;
         self.contracts(v, &tasks)?;
         self.configure(v, &tasks)?;
-        for t in tasks {
+        for mut t in tasks {
+            t.prepare()?;
             ensure!(
                 !t.id.is_empty()
                     && t.id
@@ -235,6 +262,7 @@ impl State {
         }
         ensure!(visited == self.tasks.len(), "parent cycle");
         self.gates()?;
+        self.add_gates()?;
         self.order()?;
         Ok(())
     }
@@ -421,7 +449,7 @@ impl State {
             let mut missing = t
                 .requires
                 .iter()
-                .filter(|id| self.status[*id] != "verified");
+                .filter(|id| self.status[*id] != "verified" && !t.deferred(id));
             match missing.next() {
                 None => ready.push(&t.id),
                 Some(id) if missing.next().is_none() => *unlocks.entry(id).or_insert(0) += 1,
@@ -539,6 +567,7 @@ impl State {
             }
             "claim" => self.reserve(op, v, now)?,
             "takeover" if self.has_claims() => self.reserve(op, v, now)?,
+            "_proof" => self.record_proof(v)?,
             "_report" => self.accept_report(v)?,
             "_defer" => ensure!(self.must_defer(), "invalid deferred claim"),
             "refresh" => {
@@ -714,6 +743,9 @@ impl State {
                         p.1 = nonempty(v, "note")?;
                         "blocked"
                     };
+                    if status == "reported" {
+                        self.new_report(&id);
+                    }
                     self.status.insert(id, status.into());
                     self.active = None;
                     self.worker = None;
@@ -760,6 +792,9 @@ impl State {
         }
         if !self.tracking.review.is_empty() {
             summary["needs_review"] = json!(self.tracking.review);
+        }
+        if !self.proofs.is_empty() {
+            summary["platform_evidence"] = json!(self.proofs);
         }
         if self.mapped() {
             summary["projects"] = self.project_view(&summary["ready"]);

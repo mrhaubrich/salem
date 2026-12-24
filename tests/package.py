@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
-    assert version == '0.4.0'
+    assert version == '0.5.0'
     lock = tomllib.loads(Path('Cargo.lock').read_text())
     assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
     assert f'version={version}' in Path('scripts/install.sh').read_text()

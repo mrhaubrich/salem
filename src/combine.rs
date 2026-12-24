@@ -47,6 +47,11 @@ pub fn combine(args: &Value) -> Result<Value> {
         for mut task in check.export_plan()["tasks"].as_array().unwrap().clone() {
             rename(&mut task["id"], name)?;
             ids.push(task["id"].clone());
+            if let Some(edges) = task.get_mut("dependencies").and_then(Value::as_array_mut) {
+                for edge in edges {
+                    rename(&mut edge["id"], name)?;
+                }
+            }
             if task["parent"].is_string() {
                 rename(&mut task["parent"], name)?
             }

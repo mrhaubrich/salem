@@ -8,7 +8,7 @@ fn digest(value: &Value) -> String {
         .to_string()
 }
 
-fn files(base: &Path, t: &Task) -> Result<Value> {
+pub(super) fn files(base: &Path, t: &Task) -> Result<Value> {
     ensure!(!t.files.is_empty(), "declare files before offline exchange");
     let mut result = json!({});
     for name in &t.files {
@@ -74,7 +74,7 @@ impl State {
             let evidence = &self.progress.get(&id).context("no evidence")?.1;
             return Ok(
                 json!({"version":1,"id":id,"base_revision":ancestor.revision,"base_digest":ancestor.digest,"contracts":contracts,
-                "source_digest":self.digest,"files":stamps,"evidence":evidence}),
+                "machine":capabilities::machine(),"source_digest":self.digest,"files":stamps,"evidence":evidence}),
             );
         }
         ensure!(
@@ -91,7 +91,7 @@ impl State {
         if self.active.is_some() || self.has_claims() || !self.pending_effect.is_null() {
             conflicts.push(json!({"reason":"finish local work first"}));
         }
-        if !self.ready()?.contains(&id) || self.progress.contains_key(&id) {
+        if !self.eligible().iter().any(|(key, _)| key == &id) || self.progress.contains_key(&id) {
             conflicts.push(json!({"reason":"already worked, pending review or unmet dependency","state":self.status[&id]}));
         }
         for (key, other) in &self.tasks {
@@ -101,17 +101,15 @@ impl State {
             {
                 continue;
             }
-            if task.resources.iter().any(|r| other.resources.contains(r))
-                || task.files.iter().any(|a| {
-                    other.files.iter().any(|b| {
-                        let a = planning::scope(a);
-                        let b = planning::scope(b);
-                        match (a, b) {
-                            (Some(a), Some(b)) => a.starts_with(&b) || b.starts_with(&a),
-                            _ => true,
-                        }
-                    })
-                })
+            if task
+                .conflict(
+                    other,
+                    source["machine"]
+                        .as_str()
+                        .is_none_or(|m| m == capabilities::machine()),
+                )
+                .is_some()
+                || task.file_conflict(other).is_some()
             {
                 conflicts.push(json!({"reason":"overlapping local work","with":key}));
             }
@@ -130,7 +128,7 @@ impl State {
         ensure!(
             self.mapped()
                 && self.active.is_none()
-                && self.ready()?.contains(&id)
+                && self.eligible().iter().any(|(key, _)| key == &id)
                 && !self.progress.contains_key(&id),
             "task not ready for offline report"
         );
@@ -138,6 +136,7 @@ impl State {
             id.clone(),
             (self.tasks[&id].steps.len(), nonempty(args, "evidence")?),
         );
+        self.new_report(&id);
         self.status.insert(id, "reported".into());
         Ok(())
     }

@@ -1,4 +1,6 @@
 use crate::model::State;
+#[path = "migration.rs"]
+mod migration;
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -50,12 +52,13 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         paths.truncate(n);
     }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/7");
-    let snapshot = if cache
-        .parent()
-        .unwrap()
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_dir())
+    fingerprint.update(b"salem/cache/8");
+    let snapshot = if cache.file_name().is_some_and(|f| f != "unused")
+        && cache
+            .parent()
+            .unwrap()
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir())
     {
         crate::cache::load(cache).ok()
     } else {
@@ -93,10 +96,10 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=7)),
+                && matches!(body["schema"].as_u64(), Some(1..=8)),
             "invalid event"
         );
-        let schema = if body["schema"] == 7 {
+        let schema = if body["schema"] == 7 || body["schema"] == 8 {
             &body["format"]
         } else {
             &body["schema"]
@@ -129,7 +132,10 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
             0
         };
         state.legacy_registry_reset = registry_edit && *schema != 5;
+        state.grant_machine = body["machine"].as_str().map(str::to_owned);
         state.apply_at(body["op"].as_str().unwrap_or(""), &body["args"], now)?;
+        state.schema = body["schema"].as_u64().unwrap();
+        state.grant_machine = None;
         state.legacy_registry_reset = false;
         if *schema == 5 && body["op"] == "claim" {
             state.bind_assignment(&body["args"])?;
@@ -234,6 +240,11 @@ pub(crate) fn run_controlled(
                 | "projects"
                 | "sync-export"
                 | "sync-preview"
+                | "migration-status"
+                | "migration-preview"
+                | "capabilities"
+                | "proof-export"
+                | "optimize"
                 | "impact"
                 | "simulate"
         );
@@ -356,6 +367,13 @@ pub(crate) fn run_controlled(
         }
         check_dir(&dir)?;
         let state = load(&dir, &cache)?.0;
+        match op {
+            "migration-status" | "migration-preview" => return migration::info(root, id, &state),
+            "capabilities" => return Ok(state.capabilities()),
+            "proof-export" => return state.proof(base, args, op),
+            "optimize" => return state.optimize(args),
+            _ => {}
+        }
         if matches!(op, "sync-export" | "sync-preview") {
             return exchange(&state, base, &dir, &cache, args, op == "sync-export");
         }
@@ -428,7 +446,20 @@ pub(crate) fn run_controlled(
     }
     check_dir(&dir)?;
     let (mut state, mut fingerprint) = load(&dir, &cache)?;
+    if op == "migration-rollback" {
+        return migration::rollback(root, id, &dir, &state, args);
+    }
     let before = state.revision;
+    if before > 0 && state.schema != 8 {
+        migration::prepare(root, id, &dir, &state)?;
+    }
+    let evidence;
+    let (op, args) = if matches!(op, "attest" | "proof-import") {
+        evidence = state.proof(base, args, op)?;
+        ("_proof", &evidence)
+    } else {
+        (op, args)
+    };
     let imported_report;
     let (op, args) = if op == "sync-apply" {
         let preview = exchange(&state, base, &dir, &cache, args, false)?;
@@ -445,7 +476,7 @@ pub(crate) fn run_controlled(
     } else {
         (op, args)
     };
-    let mapped_before = state.mapped();
+
     let mut routed = Cow::Borrowed(args);
     let mut op = op;
     let mut scoped = false;
@@ -622,6 +653,12 @@ pub(crate) fn run_controlled(
     let active = state.target(args);
     let mut analysis = Value::Null;
     let mut op = op;
+    if matches!(op, "claim" | "_wave" | "takeover") {
+        state.grant_machine = Some(crate::model::capabilities::machine());
+        if op != "_wave" {
+            state.can_execute(args["id"].as_str().or(active.as_deref()).unwrap_or(""))?;
+        }
+    }
     if op == "claim" && args["revision"] == before {
         let observed = state.observe(base, true, None)?;
         ensure!(
@@ -648,6 +685,11 @@ pub(crate) fn run_controlled(
             "stale verification evidence, audit then invalidate affected work"
         );
     }
+    if matches!(op, "check" | "verify" | "complete" | "finish" | "_report") {
+        if let Some(key) = args["id"].as_str().or(active.as_deref()) {
+            state.guard(op, key, base)?;
+        }
+    }
     if matches!(op, "check" | "verify" | "complete" | "finish") {
         state.enforce(
             base,
@@ -671,6 +713,11 @@ pub(crate) fn run_controlled(
     } else {
         (op, args)
     };
+    if matches!(op, "next" | "checkpoint" | "complete") {
+        if let Some(id) = active.as_deref() {
+            state.can_execute(id)?;
+        }
+    }
     if scoped && op == "next" {
         let selected = state.scoped_next(args)?;
         if state.active_id().is_none() {
@@ -784,10 +831,12 @@ pub(crate) fn run_controlled(
                 result["snapshot"] = snapshot;
             }
         }
-        if mapped_before || state.mapped() {
-            body["format"] = body["schema"].clone();
-            body["schema"] = json!(7);
+        if let Some(host) = &state.grant_machine {
+            body["machine"] = json!(host);
         }
+        body["format"] = body["schema"].clone();
+        body["schema"] = json!(8);
+        state.schema = 8;
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));
         if let Some(c) = control {

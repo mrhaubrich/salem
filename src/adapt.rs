@@ -381,6 +381,11 @@ impl Locations {
 }
 
 fn retarget(t: &mut Task, from: &str, to: &str) {
+    for file in &mut t.read_files {
+        if file == from {
+            *file = to.to_owned();
+        }
+    }
     for path in &mut t.files {
         if path == from {
             *path = to.to_owned();

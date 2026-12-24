@@ -182,17 +182,20 @@ impl State {
         let mut ids = Vec::new();
         let mut blocked = BTreeMap::new();
         let mut skipped = Vec::new();
-        let mut paths: Vec<(PathBuf, &str)> = Vec::new();
-        let mut resources = BTreeMap::new();
-        let mut effort = 0;
-        for id in self.claims.keys() {
-            let task = &self.tasks[id];
-            for file in &task.files {
-                paths.push((scope(file).context("invalid reserved path")?, id));
-            }
-            resources.extend(task.resources.iter().map(|s| (s.clone(), id.as_str())));
-            effort += u64::from(task.effort);
-        }
+        let host = self
+            .grant_machine
+            .clone()
+            .unwrap_or_else(super::capabilities::machine);
+        let mut occupied: Vec<(&str, bool)> = self
+            .claims
+            .iter()
+            .map(|(id, c)| (id.as_str(), c.machine.as_ref().is_none_or(|m| m == &host)))
+            .collect();
+        let mut effort: u64 = self
+            .claims
+            .keys()
+            .map(|id| u64::from(self.tasks[id].effort))
+            .sum();
         let mut tiers = BTreeMap::new();
         for id in self
             .active
@@ -201,32 +204,30 @@ impl State {
             .chain(ranking.iter().map(|r| r["id"].as_str().unwrap()))
         {
             let task = &self.tasks[id];
-            let keys: Option<BTreeSet<_>> = task.files.iter().map(|s| scope(s)).collect();
+
             let reason = if !self.pending_effect.is_null() {
                 Some(json!({"reason":"pending_effect"}))
             } else if task.files.is_empty() {
                 Some(json!({"reason":"missing_files"}))
-            } else if keys.is_none() {
+            } else if task.files.iter().any(|s| scope(s).is_none()) {
                 Some(json!({"reason":"unsafe_scope"}))
             } else if let Some(key) = task
-                .resources
-                .iter()
+                .exclusive()
+                .chain(&task.shared_resources)
                 .find(|key| unavailable.contains(key.as_str()))
             {
                 Some(json!({"reason":"unavailable_resource","resource":key}))
             } else if u64::from(task.effort) > budget.saturating_sub(effort) {
                 Some(json!({"reason":"effort_budget"}))
-            } else if let Some((path, owner)) = paths.iter().find(|(p, _)| {
-                keys.iter()
-                    .flatten()
-                    .any(|q| q.starts_with(p) || p.starts_with(q))
+            } else if let Some((path, owner)) = occupied.iter().find_map(|(other, _)| {
+                task.file_conflict(&self.tasks[*other])
+                    .map(|path| (path, *other))
             }) {
                 Some(json!({"reason":"path_conflict","with":owner,"scope":path}))
-            } else if let Some((key, owner)) = task
-                .resources
-                .iter()
-                .find_map(|key| resources.get(key).map(|owner| (key, owner)))
-            {
+            } else if let Some((key, owner)) = occupied.iter().find_map(|(other, same)| {
+                task.conflict(&self.tasks[*other], *same)
+                    .map(|key| (key, *other))
+            }) {
                 Some(json!({"reason":"resource_conflict","with":owner,"resource":key}))
             } else {
                 None
@@ -239,8 +240,7 @@ impl State {
                 }
                 continue;
             }
-            paths.extend(keys.unwrap().into_iter().map(|p| (p, id)));
-            resources.extend(task.resources.iter().map(|s| (s.clone(), id)));
+            occupied.push((id, true));
             effort += u64::from(task.effort);
             tiers.insert(id, self.tier(task));
             ids.push(id);

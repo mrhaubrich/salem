@@ -325,3 +325,34 @@ Omit rows for a root array. Only version, id and objective are required in the m
 Ordinary claims work without Git. To bind a worker to a commit, start from a clean coordinator checkout and include its full HEAD as `base` on claim. Save the returned `claims[id].assignment.revision`. After checkpointing, send the worker commit as `commit` and the saved grant revision as `assignment_revision` on complete, along with the current journal revision, task ID, worker and evidence. Takeover rotates the grant revision. A moved coordinator HEAD requires reconciliation. Submission checks ancestry and declared scope. Review the receipt, integrate separately and verify the result.
 
 Back up the journal and keep the previous executable before issuing Git-bound grants or applying registry edits. These operations write schema 5 events. Older readers reject them. Restore the matching backup for rollback. Historical registry resets retain their original semantics during replay. The cache format change causes a one-time rebuild.
+
+## Portable scheduling and upgrades in 0.5.0
+
+Upgrade all writers and offline peers together. Keep a separate backup of source, .salem and the previous executable. Run `salem migration preview` or `salem migration status` to inspect a plan. For named plans use `--json` with {"plan_id":"name"} on stdin. Reads interpret legacy plans without rewriting events. The first attempted write under the coordinator lock saves and validates the old events in .salem/before-v5-<plan>/events alongside migration.json. Successful mutations append schema 8. Existing verification, claims, decisions and hard prerequisites survive. An old executable cannot read the new events.
+
+To undo, stop writers and run `salem migration rollback` with {"revision":CURRENT,"digest":"BACKUP_DIGEST"} from migration status, including plan_id where applicable. The current events are moved to an after-v5 directory and the backup events are restored. Restore matching source separately. If interrupted between renames, recover the archived events before resuming. Preserve and move an outdated backup before migrating a diverged old plan again.
+
+Example fields to add to a task contract:
+
+```json
+{
+  "requires": ["baseline"],
+  "dependencies": [
+    {"id":"docs","kind":"soft"},
+    {"id":"api","kind":"integration"},
+    {"id":"fixtures","kind":"verification"},
+    {"id":"driver","kind":"conditional","when":false}
+  ],
+  "files": ["src/app.rs"],
+  "read_files": ["src/types.rs"],
+  "shared_resources": ["test-data"],
+  "execution": {"platforms":"any"},
+  "verification": {"platforms":["linux","macos","windows"]}
+}
+```
+
+Hard edges and true conditions require prior verification before starting. Soft edges influence ranking. Integration gates apply at completion and verification gates at review. Use separate reservations for concurrent work. A single active worker may need to block the current task to switch. Readers can share a path. Writers conflict with readers and writers. Existing resources remain exclusive except for the three lowercase OS names, which specify required evidence. GPU and native editor locks (gpu and native-editor) apply per machine. Set SALEM_MACHINE_ID consistently on each host if COMPUTERNAME or HOSTNAME is missing or ambiguous. Offline copies still need manual synchronization.
+
+Use `salem capabilities` for the local OS and missing evidence. Only set execution.platforms to a list when implementation itself requires one of those systems. For multi-host review, copy the same reported journal and byte-identical source to each host. Run the native checks there and submit {"revision":N,"id":"A","evidence":"command and result"} to `salem attest`. Send {"id":"A"} to `salem proof-export`, then on the coordinating copy use `salem proof-import` with {"revision":N,"id":"A","proof":EXPORTED_OBJECT,"approve":true}. Use the current local revision each time. Review the evidence and its origin first. These are manual statements bound to the report, contract and declared file content, without identity signatures. Complete independent verify or check after all targets have evidence.
+
+Run `salem optimize` to estimate a batch of up to 32 and inspect direct bottlenecks. For a specific prerequisite use --json with {"id":"baseline"}. The optional proposal converts explicit dependencies to verification gates in memory. Review every changed task, keep real prerequisites hard and submit only reviewed changes through preview and patch. Estimates depend on declared scopes and the current host. The ordinary batch default remains four.

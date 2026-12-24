@@ -6,6 +6,13 @@ use std::io::{self, BufRead, Write};
 fn tools() -> Vec<Value> {
     [
         ("claim","Reserve a disjoint ready task for one worker",vec!["revision","id","worker","lease_seconds"]),
+        ("capabilities","Show host and required platform evidence",vec![]),
+        ("optimize","Preview parallelism and review proposed dependencies",vec![]),
+        ("migration-status","Check journal migration",vec![]),
+        ("migration-preview","Preview journal migration",vec![]),
+        ("attest","Record local platform evidence",vec!["revision","id","evidence"]),
+        ("proof-export","Export platform evidence",vec!["id"]),
+        ("proof-import","Accept reviewed platform evidence",vec!["revision","id","proof","approve"]),
         ("batch","Preview compatible tasks with disjoint declared files",vec![]),
         ("intent","Journal planned external effect before starting",vec!["revision","key","note"]),
         ("reconcile","Resolve a pending effect as applied or absent",vec!["revision","key","outcome","evidence"]),
@@ -42,10 +49,12 @@ fn tools() -> Vec<Value> {
         for &key in &required {
             props[key]=match key{
                 "revision"|"base_revision"|"step"=>json!({"type":"integer","minimum":0}),
-                "sources"|"report"=>json!({"type":"object"}),
+                "approve"=>json!({"type":"boolean"}),
+                "proof"|"sources"|"report"=>json!({"type":"object"}),
                 _=>json!({"type":"string"}),
             };
         }
+        if name=="optimize"{props["id"]=json!({"type":"string"});}
         if matches!(name,"batch"|"simulate"){
             props["limit"]=json!({"type":"integer","minimum":1,"maximum":32});
             props["effort_budget"]=json!({"type":"integer","minimum":1});
@@ -96,7 +105,9 @@ fn tools() -> Vec<Value> {
             task["check"]=json!({"type":"string"});
             task["effort"]=json!({"type":"integer","minimum":1});
             for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
-            for field in ["forbid_imports","provides","uses","constraints","files","resources","milestones","requirements","decisions"] {
+            task["dependencies"]=json!({"type":"array","items":{"type":"object"}});
+            for field in ["execution","verification"]{task[field]=json!({"type":"object"});}
+            for field in ["forbid_imports","provides","uses","constraints","read_files","shared_resources","files","resources","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
         }
@@ -241,6 +252,7 @@ fn valid_args(schema: &Value, args: &Value) -> bool {
                     && n <= rule["maximum"].as_u64().unwrap_or(u64::MAX)
             }),
             Some("array") => v.is_array(),
+            Some("boolean") => v.is_boolean(),
             Some("object") => v.is_object(),
             Some("string") => v.is_string(),
             _ => false,

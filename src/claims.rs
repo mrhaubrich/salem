@@ -8,6 +8,8 @@ use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Claim {
     pub(super) worker: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) machine: Option<String>,
     pub(super) until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     assignment: Option<Assignment>,
@@ -61,6 +63,16 @@ impl State {
             let previous = self.claims.get(&id).context("no such reservation")?;
             ensure!(now >= previous.until, "lease is still valid");
             nonempty(v, "note")?;
+            if let Some(host) = &self.grant_machine {
+                for (key, other) in &self.claims {
+                    if key != &id && other.machine.as_ref().is_none_or(|m| m == host) {
+                        ensure!(
+                            self.tasks[&id].conflict(&self.tasks[key], true).is_none(),
+                            "resource conflict on takeover host"
+                        );
+                    }
+                }
+            }
         }
         // The grant revision is stable across checkpoints and unrelated events.
         // Even a transfer to the same worker starts a new generation.
@@ -72,6 +84,7 @@ impl State {
             id,
             Claim {
                 worker,
+                machine: self.grant_machine.clone(),
                 until,
                 assignment,
             },

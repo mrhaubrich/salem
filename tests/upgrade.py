@@ -33,9 +33,10 @@ with tempfile.TemporaryDirectory() as tmp:
     call(new, 'checkpoint', revision=3, step=2, note='after upgrade')
     after = call(new, 'status')
     assert after['revision'] == 4 and after['active']['step'] == 2
-    assert call(old, 'status') == after
+    if old != new:
+        assert subprocess.run([old,'status'],cwd=project,capture_output=True).returncode != 0
     shutil.rmtree(journal/'cache')
-    assert call(old, 'status') == after
+    assert call(new, 'status') == after
     journal.rename(Path(tmp)/'post-upgrade')
     shutil.copytree(backup, journal)
     assert call(old, 'status') == before == call(new, 'status')
@@ -83,7 +84,7 @@ os.execv(sys.argv[1],sys.argv[1:])
     call(new,'verify',revision=5,id='A',evidence='reviewed')
     call(new,'patch',revision=6,upsert=[task | dict(id='B',files=['future.rs'])])
     latest=call(new,'claim',revision=7,id='B',worker='worker',lease_seconds=600)
-    assert {json.loads(f.read_text())['body']['schema'] for f in events.glob('*.json')}=={1,2,3,4}
+    assert {body.get('format',body['schema']) for f in events.glob('*.json') for body in [json.loads(f.read_text())['body']]}=={1,2,3,4}
     shutil.rmtree(journal/'cache')
     assert call(new,'status')==latest
     assert all((events/name).read_bytes()==data for name,data in original.items())

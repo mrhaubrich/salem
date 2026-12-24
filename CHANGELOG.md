@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 0.5.0
+
+- Separate portable implementation from platform evidence. Add typed dependencies, shared reads, shared resources and per-machine hardware locks.
+- Preview bottlenecks and proposed changes with optimize. Exchange reviewed host evidence manually.
+- Back up legacy events before appending schema 8. Upgrade all writers together. See [the guide](GUIDE.md#portable-scheduling-and-upgrades-in-050) for rollback.
+
 ## 0.4.0
 
 - Map child projects to repository directories, view progress and external prerequisites, filter by phase, and reserve disjoint work across children. Share decisions or restrict a decision to a child.

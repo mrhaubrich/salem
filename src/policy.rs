@@ -74,6 +74,9 @@ impl State {
         let mut ranking = Vec::new();
         for (id, unlocks) in self.eligible() {
             let t = &self.tasks[&id];
+            if !t.portable() {
+                continue;
+            }
             let bonus = if self.policy == "adaptive" && phase == Some(&t.phase) {
                 10
             } else {
@@ -96,7 +99,11 @@ impl State {
                 0
             };
             // Once promoted, only wait and stable ID decide the order.
-            let ordinary = (starvation == 0).then_some((score, unlocks));
+            let preferred = t
+                .dependencies
+                .iter()
+                .all(|d| d.kind != "soft" || self.status[&d.id] == "verified");
+            let ordinary = (starvation == 0).then_some((preferred, score, unlocks));
             ranking.push((
                 std::cmp::Reverse((starvation, ordinary)),
                 id,
@@ -164,6 +171,12 @@ impl State {
                 changed.insert(id);
             } else {
                 next.status.insert(id.clone(), self.status[&id].clone());
+                if let Some(p) = self.proofs.get(&id) {
+                    next.proofs.insert(id.clone(), p.clone());
+                }
+                if let Some(k) = self.report_keys.get(&id) {
+                    next.report_keys.insert(id.clone(), k.clone());
+                }
                 if let Some(p) = self.progress.get(&id) {
                     next.progress.insert(id.clone(), p.clone());
                 }
@@ -185,6 +198,7 @@ impl State {
         next.effects = std::mem::take(&mut self.effects);
         next.import_base = std::mem::take(&mut self.import_base);
         next.requests = std::mem::take(&mut self.requests);
+        next.schema = self.schema;
         next.revision = self.revision;
         next.digest = std::mem::take(&mut self.digest);
         *self = next;

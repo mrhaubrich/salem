@@ -1,0 +1,86 @@
+{
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "T58",
+      "objective": "Scheduling and resource model",
+      "phase": "platforms",
+      "acceptance": "Preserve hard gates. Allow shared reads, machine-local resources, portable execution and typed dependencies.",
+      "files": [
+        "src/model.rs",
+        "src/planning.rs",
+        "src/claims.rs",
+        "src/policy.rs",
+        "src/combine.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Scheduling and resource model"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T59",
+      "objective": "Platform evidence and optimizer",
+      "phase": "platforms",
+      "acceptance": "Compute bottlenecks, dry-run proposals, collect platform proofs without bypassing local checks.",
+      "files": [
+        "src/capabilities.rs",
+        "src/offline.rs",
+        "src/mcp.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Platform evidence and optimizer"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T60",
+      "objective": "Automatic migration and recovery",
+      "phase": "platforms",
+      "acceptance": "Validate and back up before writing, preserve legacy replay and active work, expose preview status and recoverable rollback.",
+      "files": [
+        "src/store.rs",
+        "src/migration.rs",
+        "src/main.rs"
+      ],
+      "requires": [],
+      "steps": [
+        "Automatic migration and recovery"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    },
+    {
+      "id": "T61",
+      "objective": "Cross-platform release",
+      "phase": "platforms",
+      "acceptance": "Test migration and scheduling, publish signed checksums and packages for four existing targets",
+      "files": [
+        "tests/platforms.py",
+        "README.md",
+        "CHANGELOG.md",
+        "GUIDE.md",
+        "Cargo.toml",
+        "Cargo.lock",
+        "tests/package.py",
+        "scripts/install.sh",
+        "scripts/install.ps1",
+        ".github/workflows/check.yml"
+      ],
+      "requires": [
+        "T58",
+        "T59",
+        "T60"
+      ],
+      "steps": [
+        "Cross-platform release"
+      ],
+      "importance": 4,
+      "difficulty": 3
+    }
+  ]
+}

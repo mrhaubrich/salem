@@ -86,3 +86,7 @@ block and complete. Read status after any revision conflict and before retrying 
 mutation. Never mix next with outstanding reservations. Inspect relocation candidates before
 changing a task. An exact declaration match alone cannot prove compatible imports or intent.
 Only use Git worktrees when explicitly requested. Leave source control to the user.
+
+## Portable work
+
+Use capabilities to distinguish execution restrictions from verification targets. Preserve hard prerequisites. Review optimize proposals individually before preview and patch. Declare read_files separately from writes. For required platforms collect actual native results using attest, review peer proof exports before import, and leave final verification to an independent reviewer. Upgrade all peers before writing schema 8.
