@@ -43,7 +43,7 @@ fn main() -> Result<()> {
     }
     match op.as_str(){
         "--version"|"-V"=>println!("salem {}",env!("CARGO_PKG_VERSION")),
-        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
@@ -58,7 +58,7 @@ fn main() -> Result<()> {
         "mcp"=>mcp::serve()?,
         _=>{
             let flag=std::env::args().nth(if migration{3}else{2});
-            let no_input=matches!(op.as_str(),"migration-status"|"migration-preview"|"capabilities"|"optimize"|"projects"|"versioning"|"export-plan"|"changes"|"git-changes"|"status"|"health"|"simulate"|"detect"|"audit") && flag.as_deref()!=Some("--json")
+            let no_input=matches!(op.as_str(),"roadmap"|"migration-status"|"migration-preview"|"capabilities"|"optimize"|"projects"|"versioning"|"export-plan"|"changes"|"git-changes"|"status"|"health"|"simulate"|"detect"|"audit") && flag.as_deref()!=Some("--json")
                 || matches!(op.as_str(),"start"|"resume") && std::io::stdin().is_terminal();
             let raw=if no_input {String::new()}else{std::io::read_to_string(std::io::stdin())?};
             let mut args=if no_input || raw.trim().is_empty() && matches!(op.as_str(),"start"|"resume"){json!({})}else{crate::strict::parse(raw.as_bytes())?};

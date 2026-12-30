@@ -4,7 +4,7 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust 0.6.0
+VCS-independent planning for coding agents · Apache-2.0 · Rust 0.7.0
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
 
@@ -12,12 +12,14 @@ Salem helps coding agents plan tasks, track dependencies, and pick up where they
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
-See [the changelog](CHANGELOG.md) for the 0.6.0 release notes and migration details.
+See [the changelog](CHANGELOG.md) for the 0.7.0 release notes and migration details.
 **Automatic migration** begins on the first write to each old plan. Upgrade all peers together. Use `salem migration preview`, `salem capabilities` and `salem optimize` to inspect the upgrade, platform evidence and scheduling proposals. See [portable scheduling and rollback](GUIDE.md#portable-scheduling-and-upgrades-in-050).
 
 ## Monorepos and offline work
 
 [Migration and two-computer guide](MONOREPO.md) · Add project directories to an existing plan with `preview` and `patch`, or use `combine` to prepare a new plan from separate exports. Run `salem projects` for repository progress. Enter a child directory to select its tasks. Exchange completed work with `sync-export`, `sync-preview` and `sync-apply`. Transfer source changes separately. Back up before migration. Older binaries cannot read mapped plans.
+
+The 0.7.0 development build adds [release roadmaps](GUIDE.md#release-roadmaps-in-070). Build from source to read the tracked roadmap. The installer links below target the previous published version.
 
 ## Install Salem 0.6.0
 

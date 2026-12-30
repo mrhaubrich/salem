@@ -34,7 +34,19 @@ with tempfile.TemporaryDirectory() as tmp:
     after = call(new, 'status')
     assert after['revision'] == 4 and after['active']['step'] == 2
     if old != new:
-        assert subprocess.run([old,'status'],cwd=project,capture_output=True).returncode != 0
+        # v0.6 understands ordinary schema 8 checkpoints. Earlier readers may not.
+        if subprocess.run([old,'--version'],capture_output=True,text=True).stdout.strip() == 'salem 0.6.0':
+            assert call(old,'status') == after
+            with tempfile.TemporaryDirectory() as clone:
+                release = dict(id='R',objective='upgrade',milestones={'one':['A']})
+                req = dict(revision=0,tasks=[task],releases=[release])
+                subprocess.run([new,'plan'],input=json.dumps(req),text=True,cwd=clone,check=True,capture_output=True)
+                for cold in [False,True]:
+                    if cold:
+                        shutil.rmtree(Path(clone)/'.salem/cache',ignore_errors=True)
+                    assert subprocess.run([old,'status'],cwd=clone,capture_output=True).returncode != 0
+        else:
+            assert subprocess.run([old,'status'],cwd=project,capture_output=True).returncode != 0
     shutil.rmtree(journal/'cache')
     assert call(new, 'status') == after
     journal.rename(Path(tmp)/'post-upgrade')

@@ -111,3 +111,12 @@ Only use Git worktrees when explicitly requested. Leave source control to the us
 ## Portable work
 
 Use capabilities to distinguish execution restrictions from verification targets. Preserve hard prerequisites. Review optimize proposals individually before preview and patch. Declare read_files separately from writes. For required platforms collect actual native results using attest, review peer proof exports before import, and leave final verification to an independent reviewer. Upgrade all peers before writing schema 8.
+
+### Delivery plans
+Use full MCP roadmap or the CLI with the same plan_id. Read next, blockers and
+waiting_for before preparing a release. Inspect roadmap with id for a draft
+changelog and compare for membership changes. Use release-set only with a
+reviewed full list and current revision. Preserve earlier prerequisites and
+mandatory gates. Use release-record for checkpoints. Readiness grants no
+permission to publish. Record publication only after explicit authorization
+and verification of the external receipt. Never self-approve a review.

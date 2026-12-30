@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 0.7.0 (unreleased)
+
+- Plan cross-phase deliveries with optional versions, milestones, prerequisites and task-backed gates.
+- Inspect freshness, compare scope, prepare changelogs and record checkpoints and manual receipts offline.
+- Use roadmap, release-set and release-record through CLI or full MCP. Upgrade every reader before writing release events.
+
 ## 0.6.0
 
 - Select a model and reasoning effort separately for eleven roles via CLI and both MCP profiles.

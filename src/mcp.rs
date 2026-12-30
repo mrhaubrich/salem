@@ -6,6 +6,9 @@ use std::io::{self, BufRead, Write};
 fn tools() -> Vec<Value> {
     [
         ("advise","Resolve model and reasoning for one role or all roles without dispatch",vec!["task"]),
+        ("roadmap","Inspect releases, gates, history and optional comparison",vec![]),
+        ("release-set","Set ordered release contracts",vec!["revision","releases"]),
+        ("release-record","Checkpoint a release or record a reviewed external outcome",vec!["revision","id","action","evidence"]),
         ("claim","Reserve a disjoint ready task for one worker",vec!["revision","id","worker","lease_seconds"]),
         ("capabilities","Show host and required platform evidence",vec![]),
         ("optimize","Preview parallelism and review proposed dependencies",vec![]),
@@ -61,6 +64,13 @@ fn tools() -> Vec<Value> {
             }
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
+        }
+        if name=="roadmap"{ for key in ["id","compare"] {props[key]=json!({"type":"string"});} }
+        if matches!(name,"release-set"|"plan"|"validate"){props["releases"]=json!({"type":"array","items":{"type":"object"}});}
+        if name=="release-record"{
+            for key in ["authorized","receipt_verified"]{props[key]=json!({"type":"boolean"});}
+            props["receipt"]=json!({"type":"string"});
+            props["references"]=json!({"type":"object"});
         }
         if name=="optimize"{props["id"]=json!({"type":"string"});}
         if matches!(name,"batch"|"simulate"){

@@ -52,7 +52,7 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         paths.truncate(n);
     }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/8");
+    fingerprint.update(b"salem/cache/9");
     let snapshot = if cache.file_name().is_some_and(|f| f != "unused")
         && cache
             .parent()
@@ -96,10 +96,10 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=8)),
+                && matches!(body["schema"].as_u64(), Some(1..=9)),
             "invalid event"
         );
-        let schema = if body["schema"] == 7 || body["schema"] == 8 {
+        let schema = if matches!(body["schema"].as_u64(), Some(7..=9)) {
             &body["format"]
         } else {
             &body["schema"]
@@ -224,7 +224,7 @@ pub(crate) fn run_controlled(
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(op, "export-plan" | "changes" | "review-work")
+    let read_only = matches!(op, "roadmap" | "export-plan" | "changes" | "review-work")
         || op == "merge-preview"
         || matches!(
             op,
@@ -369,6 +369,7 @@ pub(crate) fn run_controlled(
         let state = load(&dir, &cache)?.0;
         match op {
             "migration-status" | "migration-preview" => return migration::info(root, id, &state),
+            "roadmap" => return state.roadmap(base, args),
             "capabilities" => return Ok(state.capabilities()),
             "proof-export" => return state.proof(base, args, op),
             "optimize" => return state.optimize(args),
@@ -450,7 +451,7 @@ pub(crate) fn run_controlled(
         return migration::rollback(root, id, &dir, &state, args);
     }
     let before = state.revision;
-    if before > 0 && state.schema != 8 {
+    if before > 0 && state.schema < 8 {
         migration::prepare(root, id, &dir, &state)?;
     }
     let evidence;
@@ -724,6 +725,17 @@ pub(crate) fn run_controlled(
             state.replay_choice = Some(selected);
         }
     }
+    let mut delivery = Cow::Borrowed(args);
+    if op == "release-record" && args["revision"] == before {
+        let report = state.roadmap(base, args)?;
+        let snapshot = &report["releases"][0];
+        ensure!(
+            args["action"] != "published" || snapshot["status"] == "ready",
+            "release is not ready"
+        );
+        delivery.to_mut()["snapshot"] = snapshot.clone();
+    }
+    let args = delivery.as_ref();
     state.apply_at(op, args, now)?;
     if git_claim && state.revision != before {
         state.bind_assignment(args)?;
@@ -835,8 +847,16 @@ pub(crate) fn run_controlled(
             body["machine"] = json!(host);
         }
         body["format"] = body["schema"].clone();
-        body["schema"] = json!(8);
-        state.schema = 8;
+        // Older readers must never silently discard a release contract.
+        state.schema = if state.schema >= 9
+            || matches!(op, "release-set" | "release-record")
+            || (op == "plan" && args.get("releases").is_some())
+        {
+            9
+        } else {
+            8
+        };
+        body["schema"] = json!(state.schema);
         let event = json!({"digest":hash(&body),"body":body});
         let path = dir.join(format!("{:08}.json", state.revision));
         if let Some(c) = control {

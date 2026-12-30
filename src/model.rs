@@ -20,6 +20,8 @@ mod planning;
 mod policy;
 #[path = "projects.rs"]
 mod projects;
+#[path = "releases.rs"]
+mod releases;
 #[path = "source.rs"]
 pub(crate) mod source;
 use anyhow::{bail, ensure, Context, Result};
@@ -106,6 +108,8 @@ pub struct State {
     proofs: BTreeMap<String, BTreeMap<String, Value>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     report_keys: BTreeMap<String, String>,
+    #[serde(default)]
+    roadmap: releases::Roadmap,
     import_base: Vec<Task>,
     registry: Value,
     #[serde(skip)]
@@ -269,6 +273,9 @@ impl State {
         self.gates()?;
         self.add_gates()?;
         self.order()?;
+        if v.get("releases").is_some() {
+            self.delivery("release-set", v)?;
+        }
         Ok(())
     }
 
@@ -505,7 +512,15 @@ impl State {
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| anyhow::anyhow!("invalid operation_id"))?;
             let request_op = if op == "_defer" { "next" } else { op };
-            let fingerprint = blake3::hash(json!([request_op, v]).to_string().as_bytes())
+            let mut request = std::borrow::Cow::Borrowed(v);
+            if op == "release-record" {
+                request
+                    .to_mut()
+                    .as_object_mut()
+                    .context("expected object")?
+                    .remove("snapshot");
+            }
+            let fingerprint = blake3::hash(json!([request_op, request]).to_string().as_bytes())
                 .to_hex()
                 .to_string();
             if let Some(old) = self.requests.get(key) {
@@ -568,6 +583,11 @@ impl State {
                 ensure!((1..=32).contains(&grants.len()), "invalid batch");
                 for grant in grants {
                     self.reserve("claim", grant, now)?;
+                }
+            }
+            "release-set" | "release-record" => {
+                if !self.delivery(op, v)? {
+                    return Ok(());
                 }
             }
             "claim" => self.reserve(op, v, now)?,

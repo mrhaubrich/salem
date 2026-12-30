@@ -52,3 +52,17 @@ resume and start. Seed from `development-v020.json` only when that named plan
 is empty. Include the name in every subsequent request. Do not replace the
 default plan. Use the [everyday workflow](GUIDE.md#everyday-workflow-in-the-development-build)
 with independent review. Recheck shared files before resolving impact holds.
+
+## Native releases since 0.7.0
+
+Build the current binary before replaying the tracked roadmap. A 0.6 reader
+cannot replay release-set or release-record events. Inspect the next delivery:
+
+```sh
+echo '{"plan_id":"roadmap","id":"v0.7.0"}' | target/debug/salem roadmap --json
+```
+
+The original mapping is in development-releases.json at journal revision 3.
+Do not reapply it over later edits. For a fresh disposable plan combine its
+releases array with development-roadmap.json in a single plan request at
+revision zero. Keep the default journal untouched. See docs/release-audit.md.

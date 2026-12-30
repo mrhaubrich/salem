@@ -433,3 +433,25 @@ Missing catalogs yield abstract requirements. Supply `failures: {"implementation
 to raise only that role by one level per failure, capped at 5. Reset its count
 on recovery. Debugging uses failed_checks unless explicitly overridden.
 Host adapters own retry limits, model discovery, dispatch and execution metrics.
+
+## Release roadmaps in 0.7.0
+
+A delivery groups tasks independently of phase order. Existing plans start with an empty roadmap. Upgrade every reader before writing release events or importing plans with releases. Keep a matching source and journal backup. Release events switch the journal to schema 9. Ordinary plans remain on schema 8. Earlier binaries cannot replay the new operations. The local snapshot cache rebuilds once.
+
+Use the CLI or full MCP server. The everyday catalog stays small. In a disposable directory:
+
+```sh
+echo '{"revision":0,"tasks":[{"id":"A","phase":"build","objective":"Add search","steps":["Implement"],"requires":[],"acceptance":"Search works","importance":3,"difficulty":2}]}' | salem plan
+echo '{"revision":1,"releases":[{"id":"search","objective":"Find documents","milestones":{"Search":["A"]},"gates":{"review":"A"}}]}' | salem release-set
+salem roadmap
+echo '{"id":"search"}' | salem roadmap --json
+echo '{"revision":2,"id":"search","action":"checkpoint","evidence":"Scope agreed"}' | salem release-record
+```
+
+For named plans pass plan_id in every JSON request. The same releases array can be included in plan or validate. Export-plan includes the current contracts and omits history. Use release-set with the entire ordered list to edit it after reviewing the diff. Wait for active tasks and reservations to finish. Keep historical IDs. Terminal contracts are frozen. Repeating an unchanged set is a no-op. Use the current revision and a unique operation_id for safe retries.
+
+Each entry requires a unique id, objective and nonempty milestones mapping names to nonempty task lists. Version is optional. Put prerequisites first and list their release IDs in requires. Optional task IDs go in optional and cannot also be required. Gates map names to required task IDs. Use a separate task for each required proof, such as migration, performance, independent review, platform checks, docs, installer or changelog. Configure trusted checks and platform constraints on those tasks. Unassigned tasks are allowed. Release dependencies control readiness only.
+
+Roadmap reports the first nonterminal delivery whose prerequisites are satisfied. Inspect waiting_for, blockers, milestones, gates and pending_effect. Only verified, current tasks count. Source changes, stale trusted checks or review holds can reopen readiness. Status progresses from planned to active, validating and ready as evidence changes. Prerequisites may be ready, published or superseded. Cancelled prerequisites block dependents. With id, read the contract and draft changelog of currently verified work. Pass compare with another release ID for task membership differences. Historical snapshots preserve the report at recording time.
+
+Release-record accepts id, revision, action, evidence and optional references (an object for tag, commit, PR, CI proof, artifact or rollback links). Actions are checkpoint, cancelled, published and superseded. Only a published delivery may be superseded. For published, first obtain authorization, publish externally and check the real receipt. Then record the ready release with authorized and receipt_verified both true and a nonempty receipt. These are manual assertions, not authenticated proof. Salem never publishes, fetches URLs or runs a hosted workflow. Do not repeat an external action after an ambiguous result. Check the provider first.

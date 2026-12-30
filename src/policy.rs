@@ -146,7 +146,13 @@ impl State {
         if candidate.get("projects").is_none() && self.mapped() {
             candidate["projects"] = json!(self.projects);
         }
+        ensure!(
+            candidate.get("releases").is_none(),
+            "edit releases with release-set"
+        );
         next.plan(&candidate)?;
+        self.roadmap.validate(&next.tasks)?;
+        next.roadmap = self.roadmap.clone();
         if self.mapped() && !next.mapped() {
             ensure!(
                 !next.registry["decisions"]

@@ -42,7 +42,7 @@ fn verified(dir: &Path) -> Result<State> {
 }
 pub(super) fn info(root: &Path, id: &str, state: &State) -> Result<Value> {
     let dir = backup(root, id);
-    let mut info = json!({"revision":state.revision,"plan_id":id,"current_schema":state.schema,"target_schema":8,
+    let mut info = json!({"revision":state.revision,"plan_id":id,"current_schema":state.schema,"target_schema":state.schema.max(8),
         "pending":state.schema<8,"backup":null,"platforms":state.capabilities()["tasks"],
         "rules":{"requires":"hard","files":"write","linux/windows/macos":"verification targets","gpu/native-editor":"machine exclusive","other":"exclusive"}});
     if dir.symlink_metadata().is_ok() {
@@ -53,7 +53,7 @@ pub(super) fn info(root: &Path, id: &str, state: &State) -> Result<Value> {
     Ok(info)
 }
 pub(super) fn prepare(root: &Path, id: &str, dir: &Path, state: &State) -> Result<()> {
-    if state.revision == 0 || state.schema == 8 {
+    if state.revision == 0 || state.schema >= 8 {
         return Ok(());
     }
     let target = backup(root, id);
@@ -95,7 +95,7 @@ pub(super) fn rollback(
     args: &Value,
 ) -> Result<Value> {
     ensure!(
-        state.schema == 8 && args["revision"] == state.revision,
+        state.schema >= 8 && args["revision"] == state.revision,
         "expected current migrated revision"
     );
     let report = info(root, id, state)?;

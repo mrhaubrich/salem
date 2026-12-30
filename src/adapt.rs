@@ -414,6 +414,7 @@ impl State {
         if self.mapped() {
             plan["projects"] = json!(self.projects);
         }
+        self.export_releases(&mut plan);
         plan
     }
     pub(super) fn resolve(&mut self, args: &Value) -> Result<()> {
