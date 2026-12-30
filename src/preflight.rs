@@ -25,13 +25,19 @@ impl State {
             .iter()
             .map(|k| (k, &self.registry["requirements"][k]))
             .collect();
-        Ok(key(json!([
+        let original = key(json!([
             1,
             task,
             decisions,
             requirements,
             self.context(id)?["ancestors"]
-        ])))
+        ]));
+        let pins = self.pinned(id);
+        if pins.is_empty() {
+            Ok(original)
+        } else {
+            Ok(key(json!([original, pins])))
+        }
     }
 
     pub(crate) fn preflight(&self, base: &Path, args: &Value, compact: bool) -> Result<Value> {
@@ -47,7 +53,8 @@ impl State {
         let pending = !self.pending_effect.is_null();
         let executable = self.can_execute(&id).is_ok();
         let review = self.pending_review(&id);
-        let eligible = matches!(self.status[&id].as_str(), "pending" | "running")
+        let eligible = !self.contradiction(&id)
+            && matches!(self.status[&id].as_str(), "pending" | "running")
             && !review
             && !pending
             && executable
@@ -59,6 +66,9 @@ impl State {
             "manual_verification"
         };
         let mut result = json!({"id":id,"contract":contract,"eligible":eligible,"strategy":strategy,"waiting_for":waiting,"pending_effect":pending,"review_hold":review,"platform_ok":executable,"stale":stale["stale"],"state":self.status[&id],"independent_review":true});
+        if !self.intentions.history.is_empty() {
+            result["fidelity"] = self.fidelity(base, &id);
+        }
         if compact {
             return Ok(result);
         }

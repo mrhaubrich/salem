@@ -507,3 +507,68 @@ files under .salem/artifacts with the plan and run
 `{"action":"verify","id":"screen"}` through the same tool. Use action list
 for inventory. External references stay offline. Access labels describe
 permissions. Enforce them through the filesystem and repository settings.
+
+## Intent preservation in 0.9.0
+
+Use the full MCP tools or send JSON on stdin to the CLI. The singular
+`intention` writes a lifecycle event. The plural `intentions` reads history.
+The existing `intent` command still reserves an external side effect.
+Back up the journal and upgrade all readers before using schema 11.
+
+For a plan at revision 1, propose a decision with `salem intention --json`.
+
+```json
+{"revision":1,"action":"propose","actor":"planner","key":"settings.columns",
+ "reason":"Preserve the reviewed tablet layout",
+ "content":{"owner":"designer","authority":"design lead","strength":"required",
+ "scope":{"kind":"screen","id":"settings","tasks":["A"]},
+ "objective":"Keep controls visible","property":"columns","value":"two",
+ "rationale":"Avoid scrolling on tablets","alternatives":["one"],
+ "rejections":["One column hid the save action"],"tradeoffs":["Less width"],
+ "assumptions":["Tablet viewport"],"negative_examples":["Collapsed form"],
+ "questions":["Phone layout?"],"artifacts":[{"id":"screen","revision":1}],
+ "method":"human"}}
+```
+
+Use the returned journal revision as the proposal target. The owner records
+a separate decision. Never turn a suggestion into an approval automatically.
+
+```json
+{"revision":2,"action":"approve","actor":"designer","key":"settings.columns",
+ "target":2,"authorized":true,"reason":"Checked against the approved mockup"}
+```
+
+Use discuss, clarify, conflict and resolve for open issues. Use reject to
+discard a proposal or invalidate with explicit authorization to retire an
+approved revision. A replacement requires the previous owner's approval.
+Actors are declared by the host. Enforce identity and access outside Salem.
+
+Project scope covers every task. Release and task scopes use id. For module,
+feature, screen and component, include id and the explicit tasks list.
+Use the same property identifier and canonical text values for comparable
+constraints. Contradictory immutable, locked or required values block only
+overlapping work. Preferred, flexible, informational, experimental, deprecated
+and unspecified records are advisory. Use extra content fields to link
+specifications, decisions, refinements and validation instructions.
+
+Inspect `intentions` with {"task":"A"} or request a diff with
+{"key":"settings.columns","compare":{"from":2,"to":6}}. Approval archives
+affected evidence under impact and reopens the union of old and new scope
+and downstream dependents. Preflight reports current requirements.
+
+After reporting the task, validate each mandatory property separately.
+Use the actual current revision and evidence from the selected method.
+
+```json
+{"revision":5,"action":"validate","key":"settings.columns","target":2,
+ "actor":"reviewer","task":"A","method":"human","outcome":"passed",
+ "reason":"Compared at tablet width","evidence":"Review record UX-42"}
+```
+
+Methods are deterministic, specialist, model and human. Outcomes are passed,
+failed and deviation. Include deviation text for the latter. A validation
+records a result supplied by the host. It does not run a model or prove
+identity. A missing mandatory artifact blocks verification and release.
+An owner can use except with task, target, reason, evidence, authorized true
+and expires set to an exclusive future journal revision. Immutable rules
+cannot be waived. Normal verification and independent review still apply.

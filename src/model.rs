@@ -2,16 +2,25 @@
 mod adapt;
 #[path = "advanced.rs"]
 mod advanced;
+#[path = "baselines.rs"]
+mod baselines;
 #[path = "capabilities.rs"]
 pub(crate) mod capabilities;
 #[path = "check.rs"]
 pub(crate) mod check;
 #[path = "claims.rs"]
 mod claims;
+#[path = "constraints.rs"]
+mod constraints;
 #[path = "decisions.rs"]
 mod decisions;
+#[path = "fidelity.rs"]
+mod fidelity;
 #[path = "handoffs.rs"]
 mod handoffs;
+#[path = "intentions.rs"]
+mod intentions;
+
 #[path = "merge.rs"]
 mod merge;
 #[path = "offline.rs"]
@@ -144,6 +153,8 @@ pub struct State {
     handoffs: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     points: BTreeMap<String, BTreeMap<String, Value>>,
+    #[serde(default)]
+    intentions: intentions::Intentions,
     pub digest: String,
 }
 
@@ -158,7 +169,7 @@ fn nonempty(v: &Value, k: &str) -> Result<String> {
 impl State {
     fn new_report(&mut self, id: &str) {
         self.proofs.remove(id);
-        if !self.tasks[id].targets().is_empty() {
+        if !self.tasks[id].targets().is_empty() || self.applicable(id).next().is_some() {
             self.report_keys.insert(id.to_owned(), self.digest.clone());
         }
     }
@@ -464,7 +475,10 @@ impl State {
         let mut ready = Vec::new();
         let mut unlocks = BTreeMap::new();
         for t in self.tasks.values() {
-            if self.status[&t.id] != "pending" || self.tracking.review.contains_key(&t.id) {
+            if self.status[&t.id] != "pending"
+                || self.tracking.review.contains_key(&t.id)
+                || self.contradiction(&t.id)
+            {
                 continue;
             }
             // Only a single outstanding prerequisite can immediately unlock this task.
@@ -576,6 +590,7 @@ impl State {
                         | "complete"
                         | "takeover"
                         | "verify"
+                        | "intention"
                         | "handoff"
                         | "_checked"
                         | "unblock"
@@ -585,6 +600,7 @@ impl State {
             );
         }
         match op {
+            "intention" => self.record_intention(v)?,
             "handoff" => self.handoff(v, now)?,
             "_wave" => {
                 ensure!(

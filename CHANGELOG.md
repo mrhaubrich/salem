@@ -1,8 +1,16 @@
 # Salem changelog
 
+## 0.9.0
+
+- Record proposals, decisions, scope, rationale and rejected alternatives.
+- Pin approved baselines, inspect revision differences and retain historical evidence.
+- Require per-property validation and check referenced artifacts before acceptance.
+- Upgrade peers before writing intention events (schema 11).
+
 ## 0.8.0
 
-- Lazy preflight, eleven role handoffs, portable artifacts and source-bound recovery. Upgrade readers before schema 10 writes.
+- Add lazy preflight, role handoffs, recovery and portable artifact verification.
+- Upgrade peers before using source-bound checkpoints and handoffs (schema 10).
 
 ## 0.7.0
 

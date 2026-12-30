@@ -62,7 +62,11 @@ impl State {
         } else {
             active.context("task required")?.to_owned()
         };
-        if !role && args["durable"] != true && !self.points.contains_key(&id) {
+        if !role
+            && args["durable"] != true
+            && !self.points.contains_key(&id)
+            && self.applicable(&id).next().is_none()
+        {
             return Ok(Value::Null);
         }
         let slot = if role {

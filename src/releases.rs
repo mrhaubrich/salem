@@ -130,6 +130,12 @@ impl State {
         }
     }
 
+    pub(super) fn release_contains(&self, release: &str, id: &str) -> bool {
+        self.roadmap.entries.iter().any(|r| {
+            r.id == release
+                && (r.required().into_iter().any(|k| k == id) || r.optional.iter().any(|k| k == id))
+        })
+    }
     pub(crate) fn roadmap(&self, base: &Path, v: &Value) -> Result<Value> {
         let audit = self.audit(base)?;
         let changes = self.observe(base, true, self.active_id().as_deref())?;
@@ -145,8 +151,14 @@ impl State {
                     .filter_map(Value::as_str)
             })
             .collect();
+        let failed: BTreeSet<_> = self
+            .tasks
+            .keys()
+            .filter(|id| self.fidelity(base, id)["passed"] != true)
+            .collect();
         let valid = |id: &String| {
-            self.status[id] == "verified"
+            !failed.contains(id)
+                && self.status[id] == "verified"
                 && !self.pending_review(id)
                 && !stale.contains(id.as_str())
         };
@@ -192,7 +204,9 @@ impl State {
                 .map(|id| {
                     (
                         *id,
-                        if stale.contains(id.as_str()) {
+                        if failed.contains(id) {
+                            "fidelity"
+                        } else if stale.contains(id.as_str()) {
                             "stale"
                         } else if self.pending_review(id) {
                             "review"
