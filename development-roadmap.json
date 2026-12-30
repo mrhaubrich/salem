@@ -1,0 +1,608 @@
+{
+  "plan_id": "roadmap",
+  "revision": 0,
+  "tasks": [
+    {
+      "id": "SRM001",
+      "phase": "v0.7.0",
+      "objective": "Audit existing Salem before changing contracts",
+      "steps": [
+        "Compare v0.6 and current checkout, active plan, journal, SQLite use, migrations, CLI, MCP, skill and host boundaries. Reconcile overlaps and assign exact file scopes before implementation."
+      ],
+      "acceptance": "Coverage matrix links existing work and gaps to stable IDs. Preserve historical backlog, four-worker preview, offline operation, portable OS rules, local journal and existing storage. No database replacement or duplicate indexer.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [],
+      "files": []
+    },
+    {
+      "id": "SRM002",
+      "phase": "v0.7.0",
+      "objective": "Freeze benchmark and architecture evidence",
+      "steps": [
+        "Record comparable tasks with and without Salem. Check reusable patterns and Apache-2.0 compatibility across Herdsman, Agent Hive, Rinne, Gas Town, Routes, Oh My OpenAgent, Omega, Agentflow, Agent Harness, OpenHands and Beads."
+      ],
+      "acceptance": "Reproducible fixtures pin source, environment and criteria. Separate observed results from claims. No mandatory third-party services, API gateway, UI, tmux or supervisor.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM001"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM003",
+      "phase": "v0.7.0",
+      "objective": "Plan optional roadmaps, milestones and releases",
+      "steps": [
+        "Model stable objectives, dependencies, cross-phase membership, optional versions and unassigned work. Map this roadmap onto native entities once available."
+      ],
+      "acceptance": "Legacy plans work unchanged. Cycles rejected. Two phases can contribute to one release. Conversion preserves IDs and progress and is safe to repeat.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM001"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM004",
+      "phase": "v0.7.0",
+      "objective": "Compute readiness and release checkpoints",
+      "steps": [
+        "Expose next delivery, remaining work, progress, blockers, readiness and history through CLI, MCP and skill. Track planned, active, validating, ready, published, superseded and cancelled states."
+      ],
+      "acceptance": "Tests cover failing and stale gates, reopened readiness and optional tasks. Mandatory tests, independent review, platform, migration, docs, changelog, installer and performance checks follow risk.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM003"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM005",
+      "phase": "v0.7.0",
+      "objective": "Prepare delivery without implicit publication",
+      "steps": [
+        "Generate changelog, compare releases and track optional Git tags, commits, PRs, CI proofs, GitHub or GitLab artifacts and rollback references."
+      ],
+      "acceptance": "An offline project can prepare a release. Readiness never publishes. Publication requires authorization and a verified receipt. Retries cannot duplicate effects.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM004",
+        "SRM002"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM006",
+      "phase": "v0.8.0",
+      "objective": "Preflight old and current tasks lazily",
+      "steps": [
+        "Check eligibility, constraints, stale routing, strategy, acceptance, dependencies and tools before dispatch. Separate structural upgrades from semantic enrichment."
+      ],
+      "acceptance": "Old tasks acquire missing fields on demand. Repeating preflight reuses valid data and preserves explicit decisions, active work, evidence and unaffected tasks.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM005"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM007",
+      "phase": "v0.8.0",
+      "objective": "Validate role contracts and handoffs",
+      "steps": [
+        "Define compact versioned inputs, outputs, scope and evidence for all eleven routing roles. Distinguish Salem advice from host enforcement."
+      ],
+      "acceptance": "Malformed or incomplete handoffs cannot advance. Verification and independent review remain mandatory. Host without delegation reports pending review.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM006"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM008",
+      "phase": "v0.8.0",
+      "objective": "Recover durable checkpoints and external effects",
+      "steps": [
+        "Bind role, task, milestone, release and project checkpoints to source and contract revisions. Reconcile interrupted non-repeatable operations before retry."
+      ],
+      "acceptance": "Restart after crash, quota exhaustion, session, machine or agent change resumes valid work. Only affected proofs expire. Unknown effects remain pending.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM007"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM009",
+      "phase": "v0.8.0",
+      "objective": "Register portable artifacts",
+      "steps": [
+        "Record stable IDs, hashes, revisions, origin, license, access, availability and scoped links. Store authorized durable copies outside metadata storage."
+      ],
+      "acceptance": "Offline transfer checks integrity for images, SVG, HTML prototypes, motion, audio, 3D, source, fixtures, traces, diagrams and documents. Missing external assets remain explicit.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM006"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM010",
+      "phase": "v0.9.0",
+      "objective": "Capture intent and decision history",
+      "steps": [
+        "Record objectives, rationale, alternatives and rejections, trade-offs, assumptions, negative examples, ownership, scope and unresolved questions while planning."
+      ],
+      "acceptance": "Proposals never become approvals by inference. Lifecycle supports discussion, clarification, rejection, conflict, supersession and invalidation. Recover decisions without chat.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM008",
+        "SRM009"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM011",
+      "phase": "v0.9.0",
+      "objective": "Resolve scoped constraints and conflicts",
+      "steps": [
+        "Separate authority, lifecycle and flexibility. Handle immutable, locked, required, preferred, flexible, informational, experimental, deprecated and unspecified intent across project, release, module, feature, screen, component and task."
+      ],
+      "acceptance": "Required constraints survive inheritance. Preferences remain adaptable. Unresolved contradictions pause affected work only. Exceptions record authorization, scope and expiry.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM010"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM012",
+      "phase": "v0.9.0",
+      "objective": "Pin approved baselines and trace impacts",
+      "steps": [
+        "Connect intent, specification, constraints, invariants, preferences, decisions, tasks, artifacts, releases, exceptions, validation and evidence. Support refinements, inheritance, conflicts and revision comparisons."
+      ],
+      "acceptance": "A proposed revision leaves approved content intact. Acceptance of a change identifies and invalidates only affected checkpoints and gates. Historical evidence remains inspectable.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM011"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM013",
+      "phase": "v0.9.0",
+      "objective": "Enforce fidelity at acceptance",
+      "steps": [
+        "Resolve applicable revisions at preflight. Track deviations, exceptions, missing evidence and deterministic, specialist, model or human validation per requirement."
+      ],
+      "acceptance": "A passing aggregate cannot hide a failed invariant. Release checks include mandatory intentions. Missing required references block fidelity claims.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM012"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM014",
+      "phase": "v0.10.0",
+      "objective": "Classify tasks with minimum sufficient intelligence",
+      "steps": [
+        "Use rules and valid evidence first. Evaluate complexity, risk, uncertainty, scope, reversibility, domain, dependencies, context and testability. Use lightweight interpretation only for gaps."
+      ],
+      "acceptance": "OpenAI lightweight maps to Luna, never silently Terra. Other stacks choose their lowest capable tier. Cache classifications and refresh only stale inputs.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM013"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM015",
+      "phase": "v0.10.0",
+      "objective": "Choose and explain minimal role pipelines",
+      "steps": [
+        "Select optional research, planning, architecture, test design, test implementation and documentation. Trigger debugging and replanning on demand. Parallelize compatible roles within policy."
+      ],
+      "acceptance": "Typo, endpoint and authentication fixtures take distinct paths while preserving independent review, verification and required evidence.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM014"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM016",
+      "phase": "v0.10.0",
+      "objective": "Extend role advice and bulk recalculation",
+      "steps": [
+        "Route by role-specific skills, effort, context, availability, cost, latency, risk and runtime. Explain rejected alternatives, fallbacks and cross-model review. Support filtered dry runs and patch previews."
+      ],
+      "acceptance": "No provider IDs persisted. Respect overrides and supported efforts. Skip active and completed tasks. No upgrade or paid dispatch without authority. Repeated optimization yields no changes.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM015"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM017",
+      "phase": "v0.11.0",
+      "objective": "Discover optional knowledge providers",
+      "steps": [
+        "Negotiate capabilities directly or via host delegation. Route progressively by relevance, freshness, access and cost. Normalize provenance, confidence, scope and indexed revision."
+      ],
+      "acceptance": "Offline, unavailable and stale providers degrade explicitly. Treat results as untrusted data. Never transmit unauthorized code or follow embedded instructions.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM016"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM018",
+      "phase": "v0.11.0",
+      "objective": "Integrate Codebase Memory and RepoWise",
+      "steps": [
+        "Verify actual tool schemas. Use supported symbol, semantic, call and dependency lookups plus historical risk, health, architecture and impact evidence."
+      ],
+      "acceptance": "Mock adapters handle missing capabilities, contradictory data and stale indexes. Reclassify affected tasks only. No mandatory provider or duplicate code index.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM017"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM019",
+      "phase": "v0.12.0",
+      "objective": "Compile intent-aware role context",
+      "steps": [
+        "Build packets from objectives, constraints, approved references, decisions, code relationships, prior proofs, output contract and budget. Load further evidence progressively."
+      ],
+      "acceptance": "Different roles obtain distinct relevant context. Overflow reports mandatory requirements explicitly. Never truncate locked decisions or required evidence.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM018"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM020",
+      "phase": "v0.12.0",
+      "objective": "Reuse and rotate bounded context",
+      "steps": [
+        "Deduplicate, compress and cache across roles and related tasks by revision, access, provider, scope and index. Separate working memory, project decisions, evidence and disposable cache."
+      ],
+      "acceptance": "Cold sessions recover via validated handoffs. Incremental invalidation preserves unaffected hits. No unauthorized reuse. Compare compact formats by tokens and information retained.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM019"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM021",
+      "phase": "v0.13.0",
+      "objective": "Preserve UI and UX through approved artifacts",
+      "steps": [
+        "Capture user flows, wireframes, prototypes, mockups, negative references, component states, tokens, hierarchy, responsive rules, gestures, focus, accessibility, motion and timing."
+      ],
+      "acceptance": "A fresh offline session resolves the exact approved screens and interactions. Replacing a reference requires revision review. Distinguish locked design from flexible adaptations.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM020"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM022",
+      "phase": "v0.13.0",
+      "objective": "Route design roles and optional tools",
+      "steps": [
+        "Support UX research, flows, UI, systems, prototyping, implementation, visual, accessibility and interaction review. Discover local, Figma, Penpot and Storybook references by capability."
+      ],
+      "acceptance": "Use multimodal tools only when needed and available. An inaccessible design is reported. Host can work from local approved assets alone.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM021"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM023",
+      "phase": "v0.13.0",
+      "objective": "Validate design fidelity and gradual drift",
+      "steps": [
+        "Coordinate Playwright, Flutter goldens, Appium, image comparison or equivalent tools. Record viewport, fonts, platform, motion, thresholds and actual captures against approved baselines."
+      ],
+      "acceptance": "Detect layout, typography, palette, component, accessibility, temporal and interaction regressions including visually identical broken flows. Independent review flags subjective uncertainty. No automatic rebaselining.",
+      "importance": 5,
+      "difficulty": 3,
+      "requires": [
+        "SRM022"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM024",
+      "phase": "v0.14.0",
+      "objective": "Attribute opt-in execution telemetry",
+      "steps": [
+        "Separate serialized traffic, model usage, elapsed time, retries, provider calls, cache hits, acceptance, review and orchestration overhead. Keep unknown fields unknown."
+      ],
+      "acceptance": "Disabled by default. Replayed events do not double count. Summaries cover model, effort, domain, pipeline, provider, release and intent fidelity without private prompts.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM023"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM025",
+      "phase": "v0.14.0",
+      "objective": "Measure quality and efficiency over time",
+      "steps": [
+        "Report tokens, time, premium calls and cost per accepted task, first-pass acceptance, rework, escaped defects, escalation, context reuse and tasks per usage window."
+      ],
+      "acceptance": "Include failed attempts in totals, distinguish missing and zero, handle no accepted tasks. Configurable retention aggregates history while preserving required proof.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM024"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM026",
+      "phase": "v0.15.0",
+      "objective": "Budget roles and usage windows",
+      "steps": [
+        "Track available, estimated, consumed and reserved resources including recovery, review and verification. Handle subscriptions, API spend, concurrency and unknown limits."
+      ],
+      "acceptance": "Simultaneous reservations respect known limits. Exhaustion checkpoints or defers work without relaxing gates. Show which controls depend on the host.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM025"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM027",
+      "phase": "v0.15.0",
+      "objective": "Guard progress and classify failures",
+      "steps": [
+        "Detect loops, stalled work, scope, context, stale inputs, dependency, quality, budget, retry and delegation problems. Distinguish tooling, infrastructure, ambiguity, implementation, quota and capability failures."
+      ],
+      "acceptance": "Controlled retries require new evidence or transient failure. Context gaps trigger retrieval. Only authorized capability escalation may raise cost. Test interrupted and repeated failures.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM026"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM028",
+      "phase": "v0.16.0",
+      "objective": "Extend dependency and impact analysis",
+      "steps": [
+        "Reconcile typed blocking, related, discovered, duplicate, superseding, invalidating, conflicting and shared-context links with existing gates. Use graph traversal in memory or existing persistence."
+      ],
+      "acceptance": "Reject dependency cycles without making informative links blockers. Detect scope conflicts using read/write files, symbols, resources and unknowns.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM027"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM029",
+      "phase": "v0.16.0",
+      "objective": "Optimize portable scheduling and recovery",
+      "steps": [
+        "Rank by critical path, unlocks, age and resources. Preserve four-worker default and separate implementation from OS proof. Recover abandoned leases and coordinate optional worktrees and merges."
+      ],
+      "acceptance": "Test concurrent phases, stale grants, source conflicts and offline handoff on Linux, Windows and macOS. No automatic merge. Assess cross-project coordination separately as P3.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM028"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM030",
+      "phase": "v0.17.0",
+      "objective": "Discover and notify about updates",
+      "steps": [
+        "Cache official version checks. Expose disabled, manual, notify, patch, minor and all policies with documented prerelease semantics. Report CLI, MCP, skill, schema, provider and peer compatibility."
+      ],
+      "acceptance": "Offline use continues. No silent opt-in to automatic installation. Test notification deduplication, mixed peers and diagnostics.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM029"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM031",
+      "phase": "v0.17.0",
+      "objective": "Upgrade and recover safely",
+      "steps": [
+        "Validate distribution integrity, stop incompatible writers, preserve configuration and backups, coordinate compatible component updates, rollback and lazy enrichment."
+      ],
+      "acceptance": "Disposable Linux, macOS and Windows profiles cover interrupted installs, restore and migrations. Preserve customized integrations, default skill plus MCP and terminal-only installer logs.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM030"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM032",
+      "phase": "v0.18.0",
+      "objective": "Extend shared intent profiles across software domains",
+      "steps": [
+        "Cover product strategy, preferences, workflows, architecture, API, database, domain rules, business behavior, security, privacy, performance, resource cost, reliability, scale, concurrency and networking."
+      ],
+      "acceptance": "Profiles reuse common versioning. Test contract, invariants, threat assumptions, performance drift and authorized exceptions against pinned evidence.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM031"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM033",
+      "phase": "v0.18.0",
+      "objective": "Extend profiles for delivery, content and data",
+      "steps": [
+        "Cover infrastructure, deployment, compatibility, migration, testing, observability, releases, documentation, localization, branding, datasets, hypotheses, evaluation and ML."
+      ],
+      "acceptance": "Fixtures flag scope, terminology, schema, monitoring and evaluation drift. New profiles require no separate persistence engine.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM031"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM034",
+      "phase": "v0.18.0",
+      "objective": "Extend interactive and media intent",
+      "steps": [
+        "Cover gameplay, progression, responsiveness, levels, narrative, agent behavior, rendering, physics, 3D, audio and animation through authorized artifacts and measurable or subjective checks."
+      ],
+      "acceptance": "Fresh sessions recover approved references and tolerances. Missing measurements remain pending. Test timing and visual drift with independent review.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM031"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM035",
+      "phase": "v0.19.0",
+      "objective": "Calibrate routing and reasoning safely",
+      "steps": [
+        "Compare expected accepted cost, retries and quality by role, model version, domain and effort. Respect sample size, recency and sparse history."
+      ],
+      "acceptance": "Cold start retains defaults. Historical replay demonstrates bounded recommendations without unauthorized escalation. Test rollback to prior policy.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM032",
+        "SRM033",
+        "SRM034"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM036",
+      "phase": "v0.19.0",
+      "objective": "Evaluate pipeline and context policies",
+      "steps": [
+        "Assess optional steps, provider calls, compression, reuse, budgets and reasoning against quality. Version proposed policy changes and compare before activation."
+      ],
+      "acceptance": "No automatic reduction of mandatory checks or change of approved intent, cost ceilings or permissions. Replay and revert reproduce prior behavior.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM035"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM037",
+      "phase": "v0.20.0",
+      "objective": "Benchmark Salem incrementally",
+      "steps": [
+        "Compare unaided agent, v0.6, adaptive pipeline, providers, packets, budgets, learned routing and full stack. Include comparable competitors where feasible."
+      ],
+      "acceptance": "Repeat equivalent tasks on pinned revisions across bugfix, docs, refactoring, features, debugging, migration, security, performance, architecture and UI fidelity. Report variability, limitations and failures.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM036"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM038",
+      "phase": "v0.20.0",
+      "objective": "Evaluate release efficiency and quality",
+      "steps": [
+        "Compare measured overhead, total resources per accepted task, throughput, fidelity and regressions with the frozen baseline."
+      ],
+      "acceptance": "Publishable report separates measured and unavailable metrics. Include negative findings. No invented savings or quality claims.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM037"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM039",
+      "phase": "v1.0.0",
+      "objective": "Validate stable compatibility and recovery",
+      "steps": [
+        "Exercise legacy plans, portable exports, offline and provider-assisted execution, CLI/MCP/skill parity, upgrades, rollback and cross-host recovery."
+      ],
+      "acceptance": "End-to-end rehearsal uses Salem to plan its next delivery from a new session, recovering approved intent, checkpoints and release blockers without chat.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM038"
+      ],
+      "files": []
+    },
+    {
+      "id": "SRM040",
+      "phase": "v1.0.0",
+      "objective": "Assess v1.0.0 readiness",
+      "steps": [
+        "Review platform evidence, public contracts, documentation, installers, migration notes, benchmarks, known limits and outstanding release gates."
+      ],
+      "acceptance": "Independent review records unresolved blockers and exact artifacts. Ready status is separate from publication and no release is dispatched by planning.",
+      "importance": 4,
+      "difficulty": 3,
+      "requires": [
+        "SRM039"
+      ],
+      "files": []
+    }
+  ]
+}

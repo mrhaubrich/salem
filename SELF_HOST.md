@@ -1,5 +1,27 @@
 # Developing Salem with Salem
 
+## Roadmap from v0.7.0 through v1.0.0
+
+The named plan `roadmap` starts with SRM001. Version labels are proposed phases until native release management exists. Use one coordinator. The initial audit reconciles work already done, then defines file scopes and refines provisional difficulty before parallel claims. No release publication is authorized by this plan.
+
+From the project root after building, inspect the tracked journal before selecting work.
+
+```sh
+echo '{"plan_id":"roadmap"}' | target/debug/salem status --json
+echo '{"plan_id":"roadmap"}' | target/debug/salem audit --json
+echo '{"plan_id":"roadmap"}' | target/debug/salem batch --json
+```
+
+Include the same plan_id in every operation. A normal clone replays .salem/events-roadmap directly. Only in a new empty roadmap workspace can you seed from [development-roadmap.json](development-roadmap.json) with `target/debug/salem plan --json < development-roadmap.json`. The seed is the original contract snapshot. Use preview and patch for later revisions. Preserve event bytes and commit reviewed new events alongside matching sources. Never merge divergent journals. Coordinate writes across named plans because file locks are plan-local. Keep secrets, transcripts, local paths, lock files, migration backups and SQLite caches out of commits.
+
+### Historical recovery
+
+[Archived journals](docs/salem-history-2a3934e.tar.gz) contain 671 original events from checkout 2a3934e. Counts by plan are default 450, install_agents 4, v020 192, v030 14, v040 6 and v050 5. Some tasks were still pending or reported. These records are historical evidence only.
+
+SHA-256 `49894cc719486d4c67072983df9b8de8b79e19f54f40b479d527521c1634a9e4`. Verify before extraction. Extract into an empty temporary directory. In a disposable clean checkout at 2a3934e copy the desired events directory from the extracted .salem/history/2a3934e/ into an empty .salem/ under its original name. Use the matching binary and inspect status, changes and audit before relying on any evidence. No SQLite files are needed. Never overwrite an active journal.
+
+## Default plan
+
 Use the default plan in the project root. Build with `cargo build --locked`, then inspect `target/debug/salem status`. If there is no existing plan, seed it once with `target/debug/salem plan < development.json`. Never replace an existing journal with the seed. The seed is a portable starting point and contains no evidence or progress. A fresh workspace must confirm the setup independently.
 
 Before work, inspect changes, audit and batch. A batch is a ranked preview of up to four compatible tasks by default, including any active task. A positive limit from 1 through 32 is supported. Use next with the current revision to claim or resume the active task. Inspect context before editing. Review missing or overlapping file scopes before starting work. A batch grants no worker ownership. Record checkpoints and completion with evidence. Leave manual verification to an independent reviewer.

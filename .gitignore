@@ -1,3 +1,10 @@
 /target/
 __pycache__/
 /.salem/cache/
+/.salem/coordinator.lock
+/.salem/**/*.tmp
+/.salem/before-*/
+/.salem/after-*/
+/.salem/**/*.sqlite*
+/.salem/**/*.db
+/.salem/**/*.db-*
