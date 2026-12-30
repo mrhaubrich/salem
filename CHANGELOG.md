@@ -1,5 +1,9 @@
 # Salem changelog
 
+## 0.8.0
+
+- Lazy preflight, eleven role handoffs, portable artifacts and source-bound recovery. Upgrade readers before schema 10 writes.
+
 ## 0.7.0
 
 - Plan cross-phase deliveries with optional versions, milestones, prerequisites and task-backed gates.
