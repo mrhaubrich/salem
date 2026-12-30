@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 0.6.0
+
+- Select a model and reasoning effort separately for eleven roles via CLI and both MCP profiles.
+- Keep optional task routing portable across hosts. Support role-specific retries, independent reviews and deterministic verification.
+- Existing tasks and single-task advice continue to work. Upgrade peers before sharing routing fields. See [role routing](GUIDE.md#role-routing-in-060).
+
 ## 0.5.0
 
 - Separate portable implementation from platform evidence. Add typed dependencies, shared reads, shared resources and per-machine hardware locks.

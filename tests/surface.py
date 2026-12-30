@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as d:
     discover = dict(id=1, jsonrpc='2.0', method='tools/list')
     catalog = run(root, [discover])[0]['result']['tools']
     legacy = run(root, [discover], False)[0]['result']['tools']
-    assert {x['name'] for x in catalog} == {'plan','status','start','resume','progress','finish','revise'}
+    assert {x['name'] for x in catalog} == {'advise','plan','status','start','resume','progress','finish','revise'}
     assert {'claim','batch','context','next','checkpoint'} <= {x['name'] for x in legacy}
     assert len(json.dumps(catalog)) < len(json.dumps(legacy))
     for bad in [rpc(1,'next',revision=1), rpc(2,'start',parallel=False),
@@ -69,3 +69,11 @@ with tempfile.TemporaryDirectory() as d:
                 assert via_mcp['revision']==2
         assert via_mcp['reported'] is True
 print('Everyday discovery, validation, cancellation, legacy profile and CLI parity passed')
+
+with tempfile.TemporaryDirectory() as d:
+    args=dict(task=task,role='review',catalog=dict(availability='current',
+              models=[dict(id='example',tier=1,available=True)]))
+    expected=json.loads(subprocess.check_output([exe,'advise'],input=json.dumps(args),text=True,cwd=d))
+    for everyday in (False,True):
+        assert payload(run(d,[rpc(1,'advise',**args)],everyday)[0])==expected
+    assert not list(Path(d).iterdir())

@@ -138,7 +138,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'T61: publish v0.5.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'T62: publish v0.6.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -177,6 +177,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.5.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.5.0" \
-            --notes "Portable scheduling, reviewed dependency proposals and platform evidence. First write automatically backs up each legacy journal. Upgrade all peers together. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."
+          gh release create v0.6.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.6.0" \
+            --notes "Adaptive model and reasoning selection by role via CLI and MCP. Upgrade peers before sharing routing policies. First write automatically backs up each legacy journal. Upgrade all peers together. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."

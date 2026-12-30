@@ -77,7 +77,7 @@ Advice never changes task eligibility. For example
 echo '{"task":{"difficulty":2},"catalog":{"availability":"current","models":[{"id":"local","available":true,"class":"routine","capabilities":["code"]}]}}' | salem advise
 ```
 
-Use `salem mcp --everyday` for seven tools. Its status tool reports health.
+Use `salem mcp --everyday` for eight tools. Its status tool reports health.
 Use `salem mcp` or the CLI for advanced recovery and administration.
 Set `SALEM_USAGE=1` to emit JSON diagnostics on stderr. Sum request_tokens
 and reply_tokens for the task, grouping schema and protocol separately. The
@@ -356,3 +356,80 @@ Hard edges and true conditions require prior verification before starting. Soft 
 Use `salem capabilities` for the local OS and missing evidence. Only set execution.platforms to a list when implementation itself requires one of those systems. For multi-host review, copy the same reported journal and byte-identical source to each host. Run the native checks there and submit {"revision":N,"id":"A","evidence":"command and result"} to `salem attest`. Send {"id":"A"} to `salem proof-export`, then on the coordinating copy use `salem proof-import` with {"revision":N,"id":"A","proof":EXPORTED_OBJECT,"approve":true}. Use the current local revision each time. Review the evidence and its origin first. These are manual statements bound to the report, contract and declared file content, without identity signatures. Complete independent verify or check after all targets have evidence.
 
 Run `salem optimize` to estimate a batch of up to 32 and inspect direct bottlenecks. For a specific prerequisite use --json with {"id":"baseline"}. The optional proposal converts explicit dependencies to verification gates in memory. Review every changed task, keep real prerequisites hard and submit only reviewed changes through preview and patch. Estimates depend on declared scopes and the current host. The ordinary batch default remains four.
+
+## Role routing in 0.6.0
+
+Call `advise` in either MCP profile or `salem advise` on stdin. Include a role for
+a compact answer. Use `all` to plan the whole lifecycle. Without a role or task
+routing policy, the original task-level advice remains available.
+
+```sh
+salem advise <<'JSON'
+{
+  "role": "all",
+  "task": {
+    "difficulty": 3,
+    "routing": {
+      "planning": {"tier": 4, "reasoning": "high"},
+      "implementation": {"tier": 2, "capabilities": ["tools"]},
+      "test_design": {"tier": 3},
+      "review": {"tier": 3, "context_tokens": 16000}
+    }
+  },
+  "runtime": {"current_model": "fast", "delegation": true},
+  "catalog": {"availability": "current", "models": [
+    {"id": "fast", "available": true, "tier": 2, "capabilities": ["tools"],
+     "reasoning_efforts": ["low", "medium"], "relative_cost": 1},
+    {"id": "deep", "available": true, "tier": 4, "capabilities": ["tools"],
+     "reasoning_efforts": ["medium", "high"], "context_window": 64000,
+     "relative_cost": 4}
+  ]}
+}
+JSON
+```
+
+Persist only the optional `routing` map in a task. Existing tasks inherit defaults
+at advice time. No journal rewrite is needed. Upgrade all peers before adding
+routing fields because older readers reject unknown fields. Keep `execution`
+for platform restrictions. Catalogs and runtime preferences stay local.
+
+| Role | Default tier for difficulty D | Model rating key |
+|---|---|---|
+| research | D minus one | research |
+| planning | D | reasoning |
+| architecture | D plus one | architecture |
+| implementation | D minus one | coding |
+| test_design | D | testing |
+| test_implementation | D divided by three, rounded up | coding |
+| verification | 0, run authorized checks | verification |
+| debugging | D | debugging |
+| review | D, always independent | review |
+| replanning | D plus one | reasoning |
+| documentation | D divided by three, rounded up | documentation |
+
+Model tiers range from 1 to 5. Override the default with a role tier.
+High risk or uncertainty raises planning, design, architecture, review and
+replanning to at least 4. High risk also raises coding implementation and
+debugging to at least 3. Use `independent: true` to require a separate agent
+for another role. A recommendation never approves work or launches a model.
+
+The host supplies unique model IDs, availability, integer tier, optional
+skill-specific `ratings` from 1 to 5, capability names, context window in tokens
+and supported efforts (minimal, low, medium, high, xhigh). A capability map can
+also carry skill scores. Legacy routine, standard and advanced classes map to
+1, 2 and 3. Explicit reasoning is a minimum. Automatic effort uses the nearest
+supported setting or null for host default. Pass runtime flags `reasoning_control`,
+`switching` or `delegation` as false when unavailable. With switching disabled
+supply `current_model`. A separate reviewer may use the same model in a fresh
+session. An abstention with missing independence must stay pending.
+
+Use request `profile` balanced (sum of cost and latency), economy (cost first),
+performance (latency first) or quality (rating first). Costs and latencies are
+nonnegative relative integers, defaulting to the skill rating. Equal scores
+favor reuse when allowed. An eligible `preferences.model` takes priority.
+An `override.model` must satisfy requirements. Paid, approval-gated and
+unavailable models are excluded. Refresh with `refreshed_catalog` after changes.
+Missing catalogs yield abstract requirements. Supply `failures: {"implementation": 1}`
+to raise only that role by one level per failure, capped at 5. Reset its count
+on recovery. Debugging uses failed_checks unless explicitly overridden.
+Host adapters own retry limits, model discovery, dispatch and execution metrics.

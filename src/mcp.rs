@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("advise","Resolve model and reasoning for one role or all roles without dispatch",vec!["task"]),
         ("claim","Reserve a disjoint ready task for one worker",vec!["revision","id","worker","lease_seconds"]),
         ("capabilities","Show host and required platform evidence",vec![]),
         ("optimize","Preview parallelism and review proposed dependencies",vec![]),
@@ -53,6 +54,13 @@ fn tools() -> Vec<Value> {
                 "proof"|"sources"|"report"=>json!({"type":"object"}),
                 _=>json!({"type":"string"}),
             };
+        }
+        if name=="advise" {
+            for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
+                props[field]=json!({"type":"object"});
+            }
+            props["role"]=json!({"type":"string"});
+            props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
         }
         if name=="optimize"{props["id"]=json!({"type":"string"});}
         if matches!(name,"batch"|"simulate"){
@@ -106,7 +114,7 @@ fn tools() -> Vec<Value> {
             task["effort"]=json!({"type":"integer","minimum":1});
             for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
             task["dependencies"]=json!({"type":"array","items":{"type":"object"}});
-            for field in ["execution","verification"]{task[field]=json!({"type":"object"});}
+            for field in ["execution","verification","routing"]{task[field]=json!({"type":"object"});}
             for field in ["forbid_imports","provides","uses","constraints","read_files","shared_resources","files","resources","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
@@ -131,7 +139,12 @@ fn tools() -> Vec<Value> {
 fn everyday_tools() -> Vec<Value> {
     let mut catalog: Vec<_> = tools()
         .into_iter()
-        .filter(|t| matches!(t["name"].as_str(), Some("plan" | "revise" | "status")))
+        .filter(|t| {
+            matches!(
+                t["name"].as_str(),
+                Some("advise" | "plan" | "revise" | "status")
+            )
+        })
         .collect();
     for tool in &mut catalog {
         if tool["name"] == "status" {
@@ -291,7 +304,9 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
                 return error(id, -32602, "invalid tool arguments");
             }
             let op = p["name"].as_str().unwrap();
-            let res = if everyday {
+            let res = if op == "advise" {
+                crate::routing::advise(args)
+            } else if everyday {
                 crate::workflow::run(op, args, Some(control))
             } else {
                 store::run_controlled(op, args, Some(control))
@@ -378,6 +393,7 @@ impl Usage {
         let operation = match kind {
             "schema" => "tools/list",
             "tool" => match p["name"].as_str() {
+                Some("advise") => "advise",
                 Some("start") => "start",
                 Some("resume") => "resume",
                 Some("progress") => "progress",

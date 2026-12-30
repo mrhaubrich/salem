@@ -9,6 +9,27 @@ Keep plan_id consistent on all requests. On the CLI use status --json for named 
 Use a fresh operation_id per mutation. Retry the same ID only with the identical request.
 Never edit journal files. A blocked or stale task needs reconciliation before execution.
 
+## Model selection for each responsibility
+
+Discover authorized models and reasoning controls from the current host. Keep
+model IDs, availability and pricing out of shared plans. During planning set
+optional task routing entries only for exceptions, e.g.
+`"routing":{"planning":{"tier":4,"reasoning":"high"},"implementation":{"tier":2}}`.
+Use advise via MCP or salem advise with role, task context, runtime controls and
+a current local catalog of available models with IDs, tiers 1–5 and supported
+reasoning_efforts. Use role all once or ask only for the needed responsibility.
+Roles are research, planning, architecture, implementation, test_design,
+test_implementation, verification, debugging, review, replanning and documentation.
+
+Apply both recommended model and reasoning effort when permitted and supported.
+Reuse context for compatible inline work. Run authorized deterministic checks
+directly. Only debug or replan when needed. For review always use an independent
+agent or human. Never self-approve or silently drop an unmet requirement.
+When a role fails, pass its consecutive count in failures, refresh stale catalog
+data and resolve again. Clear that count on success. Respect retry limits.
+If controls or model data are missing, use abstract requirements and report
+unmet needs. Never invent ratings or claim a model switch without confirmation.
+
 ## Planning and revision
 
 When creating a plan, explain the versioning options returned by plan or versioning once.

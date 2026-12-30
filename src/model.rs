@@ -44,6 +44,8 @@ pub struct Task {
     read_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     execution: Option<capabilities::Platforms>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    routing: crate::routing::Policy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     verification: Option<capabilities::Platforms>,
     importance: u8,
@@ -152,6 +154,9 @@ impl State {
         ensure!(!tasks.is_empty(), "empty plan");
         self.map_projects(v, &tasks)?;
         self.contracts(v, &tasks)?;
+        for task in &tasks {
+            crate::routing::validate(&task.routing)?;
+        }
         self.configure(v, &tasks)?;
         for mut t in tasks {
             t.prepare()?;
