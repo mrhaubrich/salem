@@ -21,16 +21,23 @@ mod handoffs;
 #[path = "intentions.rs"]
 mod intentions;
 
+#[path = "classification.rs"]
+mod classification;
 #[path = "merge.rs"]
 mod merge;
 #[path = "offline.rs"]
 mod offline;
+#[path = "pipeline.rs"]
+mod pipeline;
 #[path = "planning.rs"]
 mod planning;
 #[path = "policy.rs"]
 mod policy;
 #[path = "preflight.rs"]
 mod preflight;
+#[path = "recalculate.rs"]
+mod recalculate;
+
 #[path = "projects.rs"]
 mod projects;
 #[path = "recovery.rs"]

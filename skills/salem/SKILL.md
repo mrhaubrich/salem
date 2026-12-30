@@ -137,3 +137,11 @@ owner decision. Resolve conflicts within their scope. Supply per-requirement
 evidence after reporting and inspect missing references before verification.
 Use intention for decisions and intent only for external operations.
 Upgrade all peers before writing schema 11.
+
+### Minimum sufficient roles in 0.10
+Use preflight.pipeline to choose work. Preserve verification and independent
+review even for routine edits. Treat lightweight as Luna on OpenAI. If Luna
+is unavailable leave the gap open. Other stacks use their lowest capable
+tier. Never dispatch a paid upgrade from advice. Use recalculate with ids,
+phase or class to inspect pending tasks. Review the preview before applying
+a nonempty patch with explicit authorization. Keep catalogs out of journals.

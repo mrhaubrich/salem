@@ -572,3 +572,31 @@ identity. A missing mandatory artifact blocks verification and release.
 An owner can use except with task, target, reason, evidence, authorized true
 and expires set to an exclusive future journal revision. Immutable rules
 cannot be waived. Normal verification and independent review still apply.
+
+## Minimum sufficient routing in 0.10.0
+
+Run `salem recalculate --json` with a request like
+`{"plan_id":"roadmap","phase":"v0.10.0","ids":["SRM014","SRM015"]}`.
+Full MCP exposes the same read-only operation. Omit filters for all pending
+tasks or filter by class (routine, standard or critical). Inspect skipped
+tasks, role reasons and preview. Only send the returned patch to patch after
+review and approval. An empty upsert means no changes. A null patch means
+active work or evidence at risk prevented a safe proposal.
+
+Preflight classifies using task text, declared complexity, dependencies,
+scope, risk, uncertainty and prior evidence. Rules recognize English and
+some Portuguese keywords. Classifications are cached in memory by input
+fingerprint. Keep the preflight fingerprint for reuse across CLI sessions.
+The pipeline lists ordered waves. Only allow parallel implementation and
+test implementation with delegation, disjoint_outputs and parallel of at
+least two under runtime. Confirm disjoint file ownership first. Verification
+and independent review remain required.
+
+For optional interpretation of gaps, provide a current catalog with provider,
+available models, numeric tiers and reasoning capability. OpenAI/Codex uses
+tier_name Luna or the literal model ID Luna. No Luna means abstention.
+Other providers use their lowest capable tier. Set runtime.cross_model_review
+and runtime.current_model to require a different reviewer model. Review
+rejected candidates and fallback flags. Recommendations never dispatch or
+authorize purchases. Only portable tiers enter the patch. Existing rules
+and explicit role choices are preserved.

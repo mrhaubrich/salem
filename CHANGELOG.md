@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.10.0
+
+- Classify tasks locally, select minimal role pipelines and preview bulk routing changes.
+- Keep independent review and verification mandatory. No journal format change.
+
 ## 0.9.0
 
 - Record proposals, decisions, scope, rationale and rejected alternatives.

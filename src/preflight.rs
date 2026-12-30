@@ -69,15 +69,30 @@ impl State {
         if !self.intentions.history.is_empty() {
             result["fidelity"] = self.fidelity(base, &id);
         }
+        let class = self.classify(
+            &id,
+            args,
+            stale["stale"]
+                .as_array()
+                .is_some_and(|a| a.contains(&args["id"])),
+        );
+        let pipeline = self.pipeline(&id, &class, args);
         if compact {
+            result["pipeline"] = pipeline["waves"].clone();
+            result["class"] = class["class"].clone();
             return Ok(result);
         }
+        result["pipeline"] = pipeline;
+        result["classification"] = class.clone();
         let mut request = args.clone();
         let fields = request.as_object_mut().context("expected request")?;
         for k in ["known", "plan_id", "id", "revision"] {
             fields.remove(k);
         }
         request["task"] = self.context(&id)?;
+        if class["class"] == "critical" {
+            request["task"]["risk"] = json!(5);
+        }
         if request.get("role").is_none() {
             request["role"] = json!("all");
         }

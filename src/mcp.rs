@@ -17,6 +17,7 @@ fn tools() -> Vec<Value> {
         ("release-record","Checkpoint a release or record a reviewed external outcome",vec!["revision","id","action","evidence"]),
         ("claim","Reserve a disjoint ready task for one worker",vec!["revision","id","worker","lease_seconds"]),
         ("capabilities","Show host and required platform evidence",vec![]),
+        ("recalculate","Dry-run role pipelines and preview portable task changes",vec![]),
         ("optimize","Preview parallelism and review proposed dependencies",vec![]),
         ("migration-status","Check journal migration",vec![]),
         ("migration-preview","Preview journal migration",vec![]),
@@ -74,12 +75,17 @@ fn tools() -> Vec<Value> {
         if matches!(name,"checkpoint"|"complete"){props["durable"]=json!({"type":"boolean"});}
         if name=="artifacts"{for key in ["id","source"]{props[key]=json!({"type":"string"});}props["revision"]=json!({"type":"integer","minimum":1});props["authorized"]=json!({"type":"boolean"});props["metadata"]=json!({"type":"object"});}
         if name=="handoff"{props["version"]=json!({"type":"integer","minimum":1});for key in ["input","output"]{props[key]=json!({"type":"object"});}props["worker"]=json!({"type":"string"});props["delegation"]=json!({"type":"boolean"});}
-        if matches!(name,"advise"|"preflight") {
+        if matches!(name,"advise"|"preflight"|"recalculate") {
             for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
                 props[field]=json!({"type":"object"});
             }
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
+        }
+        if name=="recalculate"{
+            for k in ["task","role"]{props.as_object_mut().unwrap().remove(k);}
+            for k in ["phase","class"]{props[k]=json!({"type":"string"});}
+            props["ids"]=json!({"type":"array","items":{"type":"string"}});
         }
         if name=="preflight"{props.as_object_mut().unwrap().remove("task");props["known"]=json!({"type":"string"});}
         if name=="roadmap"{ for key in ["id","compare"] {props[key]=json!({"type":"string"});} }

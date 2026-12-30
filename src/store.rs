@@ -255,6 +255,7 @@ pub(crate) fn run_controlled(
                 | "migration-preview"
                 | "capabilities"
                 | "proof-export"
+                | "recalculate"
                 | "optimize"
                 | "impact"
                 | "simulate"
@@ -394,6 +395,7 @@ pub(crate) fn run_controlled(
             "roadmap" => return state.roadmap(base, args),
             "capabilities" => return Ok(state.capabilities()),
             "proof-export" => return state.proof(base, args, op),
+            "recalculate" => return state.recalculate(base, args),
             "optimize" => return state.optimize(args),
             _ => {}
         }

@@ -282,16 +282,22 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
     let current = runtime["current_model"].as_str();
     let mut candidates = Vec::new();
     let mut ids = BTreeSet::new();
+    let mut rejected = json!({});
     for m in models {
         let Some(id) = m["id"].as_str().filter(|s| !s.trim().is_empty()) else {
             continue;
         };
         ensure!(ids.insert(id), "duplicate model id");
         let level = rating(m, skill);
+        if independent && runtime["cross_model_review"] == true && current == Some(id) {
+            rejected[id] = json!("same_model");
+            continue;
+        }
         if rule
             .context_tokens
             .is_some_and(|n| m["context_window"].as_u64().unwrap_or(0) < n)
         {
+            rejected[id] = json!("context");
             continue;
         }
         if m["available"] != true
@@ -302,6 +308,15 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
             || forced.is_some_and(|v| v != id)
             || (runtime["switching"] == false && current != Some(id))
         {
+            rejected[id] = json!(if m["available"] != true {
+                "unavailable"
+            } else if m["paid"] == true || m["requires_approval"] == true {
+                "approval_required"
+            } else if !(tier..=5).contains(&level) {
+                "skill"
+            } else {
+                "runtime_or_override"
+            });
             continue;
         }
         let caps = &m["capabilities"];
@@ -311,6 +326,7 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
                 || caps[key].as_u64().unwrap_or(0) > 0
         };
         if !rule.capabilities.iter().all(|k| supports(k)) {
+            rejected[id] = json!("capabilities");
             continue;
         }
         if let Some(needs) = task.get("capabilities") {
@@ -326,6 +342,7 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
                 .iter()
                 .all(|k| supports(k.as_str().unwrap()))
             {
+                rejected[id] = json!("task_capabilities");
                 continue;
             }
         }
@@ -342,6 +359,7 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
                     .min_by_key(|(i, _)| (i.abs_diff(effort), *i < effort))
             });
         if rule.reasoning.is_some() && chosen.is_none() {
+            rejected[id] = json!("reasoning");
             continue;
         }
         let cost = m["relative_cost"].as_u64().unwrap_or(level);
@@ -358,7 +376,14 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
             chosen.map(|(_, v)| *v),
         ));
     }
-    if let Some(((_, _, _, id), reasoning)) = candidates.into_iter().min() {
+    candidates.sort();
+    for ((_, _, _, id), _) in candidates.iter().skip(1) {
+        rejected[*id] = json!("lower_rank");
+    }
+    out["rejected"] = rejected;
+    if let Some(((_, _, _, id), reasoning)) = candidates.into_iter().next() {
+        out["fallback"] = json!(preferred.is_some_and(|v| v != id));
+        out["cross_model"] = json!(independent && current.is_some_and(|v| v != id));
         out["model"] = json!(id);
         out["reasoning"] = json!(reasoning);
         out["outcome"] = json!("recommend");
