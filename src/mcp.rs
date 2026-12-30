@@ -5,6 +5,8 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("intentions","Inspect intent history, baseline differences and task fidelity",vec![]),
+        ("intention","Record a proposal, owner decision or per-task validation",vec!["revision","action","key","actor","reason"]),
         ("recovery","Inspect durable checkpoints and unresolved effects",vec![]),
         ("artifacts","Register or inspect portable assets",vec!["action"]),
         ("handoff","Record a versioned role result",vec!["revision","id","role","version","contract","input","output","evidence"]),
@@ -61,6 +63,13 @@ fn tools() -> Vec<Value> {
                 "proof"|"sources"|"report"=>json!({"type":"object"}),
                 _=>json!({"type":"string"}),
             };
+        }
+        if name=="intentions" {for k in ["key","task"]{props[k]=json!({"type":"string"});}props["compare"]=json!({"type":"object"});}
+        if name=="intention" {
+            for k in ["target","expires"]{props[k]=json!({"type":"integer","minimum":1});}
+            for k in ["task","method","outcome","evidence","deviation"]{props[k]=json!({"type":"string"});}
+            props["authorized"]=json!({"type":"boolean"});
+            props["content"]=json!({"type":"object"});
         }
         if matches!(name,"checkpoint"|"complete"){props["durable"]=json!({"type":"boolean"});}
         if name=="artifacts"{for key in ["id","source"]{props[key]=json!({"type":"string"});}props["revision"]=json!({"type":"integer","minimum":1});props["authorized"]=json!({"type":"boolean"});props["metadata"]=json!({"type":"object"});}

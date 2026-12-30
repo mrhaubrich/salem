@@ -4,13 +4,15 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust 0.7.0
+VCS-independent planning for coding agents · Apache-2.0 · Rust 0.9.0 (development)
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
 
 Salem helps coding agents plan tasks, track dependencies, and pick up where they left off. It runs locally, with or without Git.
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
+
+The development build includes [intent preservation](GUIDE.md#intent-preservation-in-090) and source-bound checkpoints. The installation examples below target the published release.
 
 See [the changelog](CHANGELOG.md) for the 0.7.0 release notes and migration details.
 **Automatic migration** begins on the first write to each old plan. Upgrade all peers together. Use `salem migration preview`, `salem capabilities` and `salem optimize` to inspect the upgrade, platform evidence and scheduling proposals. See [portable scheduling and rollback](GUIDE.md#portable-scheduling-and-upgrades-in-050).

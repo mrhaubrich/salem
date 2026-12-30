@@ -128,3 +128,12 @@ Use recovery after interruption and reconcile pending effects before retry.
 Review source and delivery validity separately. Keep independent review
 pending without delegation. Register only authorized artifact copies and
 verify them after transfer. See GUIDE.md for packet fields and examples.
+
+### Preserve intent in 0.9
+Read intentions and preflight for the current task. Capture reasons, rejected
+alternatives, negative examples, open questions and pinned artifact revisions
+while planning. Propose changes without approving them. Require an explicit
+owner decision. Resolve conflicts within their scope. Supply per-requirement
+evidence after reporting and inspect missing references before verification.
+Use intention for decisions and intent only for external operations.
+Upgrade all peers before writing schema 11.

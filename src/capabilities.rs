@@ -135,6 +135,13 @@ impl State {
         Ok(())
     }
     pub(crate) fn guard(&self, op: &str, id: &str, base: &Path) -> Result<()> {
+        ensure!(!self.contradiction(id), "unresolved intention conflict");
+        if matches!(op, "verify" | "check") {
+            ensure!(
+                self.fidelity(base, id)["passed"] == true,
+                "missing or failed fidelity evidence"
+            );
+        }
         let t = self.tasks.get(id).context("unknown task")?;
         for d in &t.dependencies {
             if d.kind == "integration"

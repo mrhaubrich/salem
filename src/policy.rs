@@ -207,6 +207,7 @@ impl State {
         next.tracking.review.retain(|id, _| {
             next.tasks.contains_key(id) && next.tasks.get(id) == self.tasks.get(id)
         });
+        next.intentions = std::mem::take(&mut self.intentions);
         next.effects = std::mem::take(&mut self.effects);
         next.import_base = std::mem::take(&mut self.import_base);
         next.requests = std::mem::take(&mut self.requests);

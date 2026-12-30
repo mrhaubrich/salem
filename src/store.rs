@@ -1,7 +1,7 @@
 use crate::model::State;
 #[path = "migration.rs"]
 mod migration;
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
@@ -52,7 +52,7 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         paths.truncate(n);
     }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/10");
+    fingerprint.update(b"salem/cache/11");
     let snapshot = if cache.file_name().is_some_and(|f| f != "unused")
         && cache
             .parent()
@@ -96,10 +96,10 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=10)),
+                && matches!(body["schema"].as_u64(), Some(1..=11)),
             "invalid event"
         );
-        let schema = if matches!(body["schema"].as_u64(), Some(7..=10)) {
+        let schema = if matches!(body["schema"].as_u64(), Some(7..=11)) {
             &body["format"]
         } else {
             &body["schema"]
@@ -229,7 +229,13 @@ pub(crate) fn run_controlled(
     }
     let read_only = matches!(
         op,
-        "recovery" | "preflight" | "roadmap" | "export-plan" | "changes" | "review-work"
+        "intentions"
+            | "recovery"
+            | "preflight"
+            | "roadmap"
+            | "export-plan"
+            | "changes"
+            | "review-work"
     ) || op == "merge-preview"
         || matches!(
             op,
@@ -382,6 +388,7 @@ pub(crate) fn run_controlled(
         let state = load(&dir, &cache)?.0;
         match op {
             "migration-status" | "migration-preview" => return migration::info(root, id, &state),
+            "intentions" => return state.intentions(base, args),
             "recovery" => return state.recovery(base),
             "preflight" => return state.preflight(base, args, false),
             "roadmap" => return state.roadmap(base, args),
@@ -746,7 +753,9 @@ pub(crate) fn run_controlled(
     }
     let mut delivery = Cow::Borrowed(args);
     if op == "release-record" && args["revision"] == before {
-        let report = state.roadmap(base, args)?;
+        let mut future = state.clone();
+        future.revision += 1;
+        let report = future.roadmap(base, args)?;
         let snapshot = &report["releases"][0];
         ensure!(
             args["action"] != "published" || snapshot["status"] == "ready",
@@ -756,6 +765,31 @@ pub(crate) fn run_controlled(
     }
     let args = delivery.as_ref();
     state.apply_at(op, args, now)?;
+    if !state.intentions_empty() && state.revision != before {
+        if matches!(op, "verify" | "_checked") {
+            let id = args["id"].as_str().context("missing task")?;
+            ensure!(
+                state.fidelity(base, id)["passed"] == true,
+                "fidelity exception expired"
+            );
+        }
+        if matches!(
+            op,
+            "next" | "claim" | "_wave" | "checkpoint" | "progress" | "finish" | "complete"
+        ) {
+            for id in args["grants"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| g["id"].as_str())
+                .chain(args["id"].as_str())
+                .chain(active.as_deref())
+                .chain(state.active_id().as_deref())
+            {
+                ensure!(!state.contradiction(id), "intention conflict at commit");
+            }
+        }
+    }
     let point = if state.revision != before {
         state.bind_point(base, op, args, active.as_deref())?
     } else {
@@ -875,7 +909,9 @@ pub(crate) fn run_controlled(
         if !point.is_null() {
             body["point"] = point;
         }
-        state.schema = if body.get("point").is_some() || state.schema >= 10 || op == "handoff" {
+        state.schema = if state.schema >= 11 || op == "intention" {
+            11
+        } else if body.get("point").is_some() || state.schema >= 10 || op == "handoff" {
             10
         } else if state.schema >= 9
             || matches!(op, "release-set" | "release-record")

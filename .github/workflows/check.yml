@@ -35,6 +35,7 @@ jobs:
       - run: python3 tests/handoffs.py
       - run: python3 tests/artifacts.py
       - run: python3 tests/checkpoints.py
+      - run: python3 tests/intentions.py
       - run: python3 tests/usage.py
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
@@ -143,7 +144,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM005: publish v0.7.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM013: publish v0.9.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -182,6 +183,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.7.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.7.0" \
-            --notes "Release roadmaps, milestones, task gates and manual delivery receipts. Upgrade readers before writing release events. First write automatically backs up each legacy journal. Upgrade all peers together. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."
+          gh release create v0.9.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.9.0" \
+            --notes "Intent history, fidelity gates and durable checkpoints. Upgrade readers before writing release events. First write automatically backs up each legacy journal. Upgrade all peers together. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."
