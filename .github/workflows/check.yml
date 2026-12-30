@@ -139,7 +139,8 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && inputs.publish
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM005: publish v0.7.0') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
       contents: write

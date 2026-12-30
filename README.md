@@ -19,22 +19,22 @@ See [the changelog](CHANGELOG.md) for the 0.7.0 release notes and migration deta
 
 [Migration and two-computer guide](MONOREPO.md) · Add project directories to an existing plan with `preview` and `patch`, or use `combine` to prepare a new plan from separate exports. Run `salem projects` for repository progress. Enter a child directory to select its tasks. Exchange completed work with `sync-export`, `sync-preview` and `sync-apply`. Transfer source changes separately. Back up before migration. Older binaries cannot read mapped plans.
 
-The 0.7.0 development build adds [release roadmaps](GUIDE.md#release-roadmaps-in-070). Build from source to read the tracked roadmap. The installer links below target the previous published version.
+Salem 0.7.0 adds [release roadmaps](GUIDE.md#release-roadmaps-in-070). Upgrade all readers before writing schema 9 release events.
 
-## Install Salem 0.6.0
+## Install Salem 0.7.0
 
-**Agent setup** — The 0.6.0 installers below configure detected agents by default.
+**Agent setup** — The 0.7.0 installers below configure detected agents by default.
 
 The installers install the Salem skill and register the local MCP server for supported user profiles. They print each result and path in the terminal without creating an installation log. Restart your agent after setup. For the binary alone, set `SALEM_NO_AGENTS=1` or use PowerShell’s `-NoAgents`. See the [profile paths and recovery instructions](GUIDE.md#installer-agent-setup).
 
-Salem is a local CLI and MCP server. The 0.6.0 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, remove a skill installed with the old binary using that binary, then stop writers and back up the full project, including `.salem`, matching source files, untracked files and the current executable, to a separate location. Install the updated skill after upgrading. Verify the backup is readable and test the new executable against a disposable copy. Keep the backup and executable together for rollback; older releases cannot read newer journal events.
+Salem is a local CLI and MCP server. The 0.7.0 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, remove a skill installed with the old binary using that binary, then stop writers and back up the full project, including `.salem`, matching source files, untracked files and the current executable, to a separate location. Install the updated skill after upgrading. Verify the backup is readable and test the new executable against a disposable copy. Keep the backup and executable together for rollback; older releases cannot read newer journal events.
 
 ### macOS and Linux
 
 The script selects Apple Silicon or Intel on macOS and x86-64 on Linux. It checks SHA-256 and the version before replacing `~/.local/bin/salem`. No sudo is needed.
 
 ```sh
-curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.6.0/install.sh -o install.sh
+curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.7.0/install.sh -o install.sh
 # Review the script before running it.
 sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -48,7 +48,7 @@ Keep the PATH change in your shell profile if needed. In fish, use `fish_add_pat
 Use PowerShell on a local NTFS drive. The script installs `salem.exe` in `%LOCALAPPDATA%\Programs\Salem` and adds that directory to your user PATH. No administrator privileges are needed.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.6.0/install.ps1 -OutFile .\install.ps1
+Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.7.0/install.ps1 -OutFile .\install.ps1
 # Review the script before running it.
 .\install.ps1
 salem --version
@@ -58,7 +58,7 @@ Use `-InstallDir` for a custom directory, `-NoPath` to skip PATH changes or `-Ve
 
 ### Manual installation and verification
 
-Open the [0.6.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.6.0) and download `SHA256SUMS` and the archive for your system.
+Open the [0.7.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.7.0) and download `SHA256SUMS` and the archive for your system.
 
 | System | Archive |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Salem changelog
 
-## 0.7.0 (unreleased)
+## 0.7.0
 
 - Plan cross-phase deliveries with optional versions, milestones, prerequisites and task-backed gates.
 - Inspect freshness, compare scope, prepare changelogs and record checkpoints and manual receipts offline.
