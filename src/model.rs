@@ -10,6 +10,8 @@ pub(crate) mod check;
 mod claims;
 #[path = "decisions.rs"]
 mod decisions;
+#[path = "handoffs.rs"]
+mod handoffs;
 #[path = "merge.rs"]
 mod merge;
 #[path = "offline.rs"]
@@ -18,8 +20,12 @@ mod offline;
 mod planning;
 #[path = "policy.rs"]
 mod policy;
+#[path = "preflight.rs"]
+mod preflight;
 #[path = "projects.rs"]
 mod projects;
+#[path = "recovery.rs"]
+mod recovery;
 #[path = "releases.rs"]
 mod releases;
 #[path = "source.rs"]
@@ -134,6 +140,10 @@ pub struct State {
     pub revision: usize,
     #[serde(default)]
     pub(crate) schema: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    handoffs: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    points: BTreeMap<String, BTreeMap<String, Value>>,
     pub digest: String,
 }
 
@@ -566,6 +576,7 @@ impl State {
                         | "complete"
                         | "takeover"
                         | "verify"
+                        | "handoff"
                         | "_checked"
                         | "unblock"
                         | "resolve"
@@ -574,6 +585,7 @@ impl State {
             );
         }
         match op {
+            "handoff" => self.handoff(v, now)?,
             "_wave" => {
                 ensure!(
                     (!self.has_claims() || self.mapped()) && self.active.is_none(),
@@ -652,6 +664,8 @@ impl State {
                         self.status.insert(id.clone(), "pending".into());
                     }
                     self.evidence.remove(&id);
+                    self.handoffs.remove(&id);
+                    self.points.remove(&id);
                     self.progress.insert(id, (0, note.clone()));
                 }
             }
@@ -684,6 +698,7 @@ impl State {
                 self.active = Some(id);
             }
             "_checked" => {
+                self.require_handoffs(&nonempty(v, "id")?)?;
                 let id = nonempty(v, "id")?;
                 ensure!(
                     self.status.get(&id).is_some_and(|s| s == "reported"),
@@ -702,6 +717,7 @@ impl State {
             "verify" | "unblock" => {
                 let id = nonempty(v, "id")?;
                 let (from, to) = if op == "verify" {
+                    self.require_handoffs(&id)?;
                     ("reported", "verified")
                 } else {
                     ("blocked", "pending")
@@ -812,6 +828,9 @@ impl State {
             "complete":!self.tasks.is_empty() && self.status.values().all(|s|s=="verified"),
             "reported":self.status.values().filter(|s|s.as_str()=="reported").count(),
             "states":self.status});
+        if !self.handoffs.is_empty() {
+            summary["handoffs"] = json!(self.handoffs);
+        }
         if self.has_claims() {
             summary["claims"] = json!(self.claims);
         }

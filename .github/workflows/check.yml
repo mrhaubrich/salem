@@ -31,6 +31,10 @@ jobs:
       - run: python3 tests/workflow_e2e.py
       - run: python3 tests/surface.py
       - run: python3 tests/releases.py
+      - run: python3 tests/preflight.py
+      - run: python3 tests/handoffs.py
+      - run: python3 tests/artifacts.py
+      - run: python3 tests/checkpoints.py
       - run: python3 tests/usage.py
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py

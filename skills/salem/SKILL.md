@@ -120,3 +120,11 @@ reviewed full list and current revision. Preserve earlier prerequisites and
 mandatory gates. Use release-record for checkpoints. Readiness grants no
 permission to publish. Record publication only after explicit authorization
 and verification of the external receipt. Never self-approve a review.
+
+### Development workflow for 0.8
+Inspect preflight before dispatch. Reuse cached advice only on unchanged.
+Upgrade peers for schema 10 before using handoff or durable checkpoints.
+Use recovery after interruption and reconcile pending effects before retry.
+Review source and delivery validity separately. Keep independent review
+pending without delegation. Register only authorized artifact copies and
+verify them after transfer. See GUIDE.md for packet fields and examples.

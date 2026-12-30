@@ -5,6 +5,10 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("recovery","Inspect durable checkpoints and unresolved effects",vec![]),
+        ("artifacts","Register or inspect portable assets",vec!["action"]),
+        ("handoff","Record a versioned role result",vec!["revision","id","role","version","contract","input","output","evidence"]),
+        ("preflight","Inspect eligibility and refresh role advice without claiming",vec!["id"]),
         ("advise","Resolve model and reasoning for one role or all roles without dispatch",vec!["task"]),
         ("roadmap","Inspect releases, gates, history and optional comparison",vec![]),
         ("release-set","Set ordered release contracts",vec!["revision","releases"]),
@@ -58,13 +62,17 @@ fn tools() -> Vec<Value> {
                 _=>json!({"type":"string"}),
             };
         }
-        if name=="advise" {
+        if matches!(name,"checkpoint"|"complete"){props["durable"]=json!({"type":"boolean"});}
+        if name=="artifacts"{for key in ["id","source"]{props[key]=json!({"type":"string"});}props["revision"]=json!({"type":"integer","minimum":1});props["authorized"]=json!({"type":"boolean"});props["metadata"]=json!({"type":"object"});}
+        if name=="handoff"{props["version"]=json!({"type":"integer","minimum":1});for key in ["input","output"]{props[key]=json!({"type":"object"});}props["worker"]=json!({"type":"string"});props["delegation"]=json!({"type":"boolean"});}
+        if matches!(name,"advise"|"preflight") {
             for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
                 props[field]=json!({"type":"object"});
             }
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
         }
+        if name=="preflight"{props.as_object_mut().unwrap().remove("task");props["known"]=json!({"type":"string"});}
         if name=="roadmap"{ for key in ["id","compare"] {props[key]=json!({"type":"string"});} }
         if matches!(name,"release-set"|"plan"|"validate"){props["releases"]=json!({"type":"array","items":{"type":"object"}});}
         if name=="release-record"{
@@ -200,6 +208,7 @@ fn everyday_tools() -> Vec<Value> {
             props["lease_seconds"] = json!({"type":"integer","minimum":1,"maximum":86400});
         }
         if matches!(name, "progress" | "finish") {
+            props["durable"] = json!({"type":"boolean"});
             required.push("revision");
             props["steps"] = json!({"type":"array","items":{"type":"object",
                 "required":["step","note"],"additionalProperties":false,

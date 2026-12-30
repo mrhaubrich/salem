@@ -34,8 +34,19 @@ with tempfile.TemporaryDirectory() as tmp:
     after = call(new, 'status')
     assert after['revision'] == 4 and after['active']['step'] == 2
     if old != new:
-        # v0.6 understands ordinary schema 8 checkpoints. Earlier readers may not.
-        if subprocess.run([old,'--version'],capture_output=True,text=True).stdout.strip() == 'salem 0.6.0':
+        # Ordinary schema 8 checkpoints remain readable on both peers.
+        if subprocess.run([old,'--version'],capture_output=True,text=True).stdout.strip() == 'salem 0.7.0':
+            assert call(old,'status') == after
+            call(new,'complete',revision=4,durable=True,evidence='schema 10')
+            for cold in [False, True]:
+                if cold:
+                    shutil.rmtree(journal/'cache',ignore_errors=True)
+                assert subprocess.run([old,'status'],cwd=project,capture_output=True).returncode != 0
+            assert call(new,'recovery')['project_valid']
+            journal.rename(Path(tmp)/'schema10')
+            shutil.copytree(backup,journal)
+            call(new,'checkpoint',revision=3,step=2,note='after upgrade')
+        elif subprocess.run([old,'--version'],capture_output=True,text=True).stdout.strip() == 'salem 0.6.0':
             assert call(old,'status') == after
             with tempfile.TemporaryDirectory() as clone:
                 release = dict(id='R',objective='upgrade',milestones={'one':['A']})

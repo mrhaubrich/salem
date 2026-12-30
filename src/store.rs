@@ -52,7 +52,7 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         paths.truncate(n);
     }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/9");
+    fingerprint.update(b"salem/cache/10");
     let snapshot = if cache.file_name().is_some_and(|f| f != "unused")
         && cache
             .parent()
@@ -96,10 +96,10 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         ensure!(
             v["digest"] == digest
                 && body["prior"] == state.digest
-                && matches!(body["schema"].as_u64(), Some(1..=9)),
+                && matches!(body["schema"].as_u64(), Some(1..=10)),
             "invalid event"
         );
-        let schema = if matches!(body["schema"].as_u64(), Some(7..=9)) {
+        let schema = if matches!(body["schema"].as_u64(), Some(7..=10)) {
             &body["format"]
         } else {
             &body["schema"]
@@ -134,6 +134,9 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         state.legacy_registry_reset = registry_edit && *schema != 5;
         state.grant_machine = body["machine"].as_str().map(str::to_owned);
         state.apply_at(body["op"].as_str().unwrap_or(""), &body["args"], now)?;
+        if let Some(p) = body.get("point") {
+            state.restore_point(p)?;
+        }
         state.schema = body["schema"].as_u64().unwrap();
         state.grant_machine = None;
         state.legacy_registry_reset = false;
@@ -224,8 +227,10 @@ pub(crate) fn run_controlled(
         preview.apply("plan", &proposal)?;
         return preview.summary();
     }
-    let read_only = matches!(op, "roadmap" | "export-plan" | "changes" | "review-work")
-        || op == "merge-preview"
+    let read_only = matches!(
+        op,
+        "recovery" | "preflight" | "roadmap" | "export-plan" | "changes" | "review-work"
+    ) || op == "merge-preview"
         || matches!(
             op,
             "health"
@@ -264,7 +269,15 @@ pub(crate) fn run_controlled(
     if op == "git-changes" {
         return crate::gitops::changes(base);
     }
-    if matches!(op, "handoff" | "sync") {
+    if op == "artifacts" {
+        if args["action"] == "register" {
+            if let Some(c) = control {
+                c.commit()?;
+            }
+        }
+        return crate::artifacts::run(base, args);
+    }
+    if op == "sync" {
         anyhow::bail!("Git publishing removed. Run salem versioning for recovery options");
     }
     if op == "detect" {
@@ -369,6 +382,8 @@ pub(crate) fn run_controlled(
         let state = load(&dir, &cache)?.0;
         match op {
             "migration-status" | "migration-preview" => return migration::info(root, id, &state),
+            "recovery" => return state.recovery(base),
+            "preflight" => return state.preflight(base, args, false),
             "roadmap" => return state.roadmap(base, args),
             "capabilities" => return Ok(state.capabilities()),
             "proof-export" => return state.proof(base, args, op),
@@ -688,6 +703,9 @@ pub(crate) fn run_controlled(
     }
     if matches!(op, "check" | "verify" | "complete" | "finish" | "_report") {
         if let Some(key) = args["id"].as_str().or(active.as_deref()) {
+            if matches!(op, "verify" | "check") {
+                state.require_current(base, key)?;
+            }
             state.guard(op, key, base)?;
         }
     }
@@ -706,6 +724,7 @@ pub(crate) fn run_controlled(
     }
     let checked;
     let (op, args) = if op == "check" {
+        state.require_handoffs(args["id"].as_str().unwrap_or_default())?;
         let Some(result) = state.check(base, args)? else {
             return state.summary();
         };
@@ -737,6 +756,11 @@ pub(crate) fn run_controlled(
     }
     let args = delivery.as_ref();
     state.apply_at(op, args, now)?;
+    let point = if state.revision != before {
+        state.bind_point(base, op, args, active.as_deref())?
+    } else {
+        Value::Null
+    };
     if git_claim && state.revision != before {
         state.bind_assignment(args)?;
     }
@@ -823,7 +847,7 @@ pub(crate) fn run_controlled(
             body["schema"] = json!(3);
             body["analysis"] = analysis;
         }
-        if parallel {
+        if parallel || op == "handoff" {
             body["schema"] = json!(4);
             body["issued"] = json!(now);
         }
@@ -848,7 +872,12 @@ pub(crate) fn run_controlled(
         }
         body["format"] = body["schema"].clone();
         // Older readers must never silently discard a release contract.
-        state.schema = if state.schema >= 9
+        if !point.is_null() {
+            body["point"] = point;
+        }
+        state.schema = if body.get("point").is_some() || state.schema >= 10 || op == "handoff" {
+            10
+        } else if state.schema >= 9
             || matches!(op, "release-set" | "release-record")
             || (op == "plan" && args.get("releases").is_some())
         {

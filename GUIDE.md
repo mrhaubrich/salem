@@ -455,3 +455,55 @@ Each entry requires a unique id, objective and nonempty milestones mapping names
 Roadmap reports the first nonterminal delivery whose prerequisites are satisfied. Inspect waiting_for, blockers, milestones, gates and pending_effect. Only verified, current tasks count. Source changes, stale trusted checks or review holds can reopen readiness. Status progresses from planned to active, validating and ready as evidence changes. Prerequisites may be ready, published or superseded. Cancelled prerequisites block dependents. With id, read the contract and draft changelog of currently verified work. Pass compare with another release ID for task membership differences. Historical snapshots preserve the report at recording time.
 
 Release-record accepts id, revision, action, evidence and optional references (an object for tag, commit, PR, CI proof, artifact or rollback links). Actions are checkpoint, cancelled, published and superseded. Only a published delivery may be superseded. For published, first obtain authorization, publish externally and check the real receipt. Then record the ready release with authorized and receipt_verified both true and a nonempty receipt. These are manual assertions, not authenticated proof. Salem never publishes, fetches URLs or runs a hosted workflow. Do not repeat an external action after an ambiguous result. Check the provider first.
+
+## Preparing and recovering work (0.8 development)
+
+Use JSON on stdin with the CLI or pass the same fields to full MCP. Supply
+the same plan_id on every call for a named plan. Upgrade all peers before
+the first handoff or durable checkpoint. These write schema 10, which 0.7
+cannot replay. Ordinary plans retain their existing schema.
+
+1. Run `preflight` with `{"id":"A"}`. Inspect eligibility, decisions and
+   routing. Cache the response locally and pass its fingerprint as known
+   to reuse it when unchanged. The host chooses and runs actual agents.
+2. After starting work, submit a `handoff` with the current revision, the
+   preflight contract and the owner worker if assigned. For example, replace
+   the placeholder below with the returned contract.
+
+```json
+{"id":"A","revision":2,"version":1,"role":"implementation",
+ "contract":"<contract>","input":{"actor":"dev","scope":["a.py"],"summary":"Fix parsing"},
+ "output":{"changes":"Reject empty values"},"evidence":"Parser fixture passed"}
+```
+
+Each role has one output field. Research uses findings, planning uses plan,
+architecture uses decision, implementation uses changes, test_design uses
+cases, test_implementation uses tests, verification uses checks, review
+uses verdict, debugging uses diagnosis, replanning uses revision_plan and
+documentation uses docs. After reporting, verification and independent
+review must cover all declared files and both return passed before normal
+verification. For review supply delegation and a separate actor. Without
+delegation record pending. The host is responsible for actor identities.
+
+3. Set `durable` to true on progress, checkpoint, complete or finish for
+   source-bound recovery without handoffs. Handoffs opt in automatically.
+   Transfer the journal and declared files. Run `recovery` before resuming.
+   Inspect each slot's valid and delivery_valid flags. An unreadable declared
+   input prevents reuse. A later task snapshot supersedes intermediate role
+   evidence. Project validity describes recorded checkpoints, not completion.
+   Before a non-repeatable external call, record intent with a stable key.
+   If interrupted, inspect pending_effect and reconcile only with evidence
+   of applied or absent. Leave unknown results pending.
+4. To keep an authorized local copy, run `artifacts` with a request like
+
+```json
+{"action":"register","id":"screen","revision":1,"source":"ui/screen.svg",
+ "authorized":true,"metadata":{"origin":"design","access":"project",
+ "media_type":"image/svg+xml","license":"internal","links":["task:A"]}}
+```
+
+Artifact revisions are independent of plan revisions. Transfer authorized
+files under .salem/artifacts with the plan and run
+`{"action":"verify","id":"screen"}` through the same tool. Use action list
+for inventory. External references stay offline. Access labels describe
+permissions. Enforce them through the filesystem and repository settings.

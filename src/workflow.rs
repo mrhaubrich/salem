@@ -147,6 +147,10 @@ pub fn task(state: &State, base: &Path, id: &str) -> Result<Value> {
     let map = context.as_object_mut().unwrap();
     map.remove("fingerprint");
     map.remove("revision");
+    map.insert(
+        "preflight".into(),
+        state.preflight(base, &json!({"id":id}), true)?,
+    );
     Ok(context)
 }
 
@@ -192,6 +196,13 @@ pub fn resume(state: &State, base: &Path, args: &Value) -> Result<Value> {
         result["lease_until"] = json!(until);
     }
     result["task"] = task(state, base, id)?;
+    let recovery = state.recovery(base)?;
+    if !recovery["tasks"][id].is_null() {
+        result["checkpoints"] = recovery["tasks"][id].clone();
+    }
+    if !recovery["pending_effect"].is_null() {
+        result["pending_effect"] = recovery["pending_effect"].clone();
+    }
     Ok(result)
 }
 

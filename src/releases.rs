@@ -133,9 +133,10 @@ impl State {
     pub(crate) fn roadmap(&self, base: &Path, v: &Value) -> Result<Value> {
         let audit = self.audit(base)?;
         let changes = self.observe(base, true, self.active_id().as_deref())?;
-        let stale: BTreeSet<_> = ["stale", "affected"]
+        let recovery = self.recovery(base)?;
+        let stale: BTreeSet<_> = ["stale", "affected", "stale"]
             .iter()
-            .zip([&audit, &changes])
+            .zip([&audit, &changes, &recovery])
             .flat_map(|(k, x)| {
                 x[*k]
                     .as_array()

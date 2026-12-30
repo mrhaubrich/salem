@@ -186,6 +186,12 @@ impl State {
                 if let Some(p) = self.progress.get(&id) {
                     next.progress.insert(id.clone(), p.clone());
                 }
+                if let Some(p) = self.points.get(&id) {
+                    next.points.insert(id.clone(), p.clone());
+                }
+                if let Some(h) = self.handoffs.get(&id) {
+                    next.handoffs.insert(id.clone(), h.clone());
+                }
                 if let Some(ev) = self.evidence.get(&id) {
                     next.evidence.insert(id.clone(), ev.clone());
                 }

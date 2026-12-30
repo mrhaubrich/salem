@@ -764,6 +764,8 @@ impl State {
                     if discard.as_ref().is_none_or(|ids| ids.contains(&id)) {
                         self.progress.remove(&id);
                         self.evidence.remove(&id);
+                        self.handoffs.remove(&id);
+                        self.points.remove(&id);
                         self.failures.remove(&id);
                     }
                 }
