@@ -171,3 +171,12 @@ Capture the real states, focus, flows, responsive layout and motion in the pinne
 environment. Compare to the approved revision, including interactions where the
 image is unchanged. Seek independent review for uncertainty. Record observations
 and do not replace the baseline without explicit owner approval.
+
+### Execution guard (0.15+)
+When the host uses guard, follow GUIDE.md. Check unknown quotas with the
+host. Reserve each role including recovery, review and verification before
+dispatch. Only reserved allows a new dispatch. Reconcile outstanding holds
+after interruptions and settle actual usage including failures. Report
+failure kind with stable evidence keys. Retrieve missing context, checkpoint
+loops and defer exhausted work. Require explicit host authorization before
+cost escalation. Keep all normal verification gates.

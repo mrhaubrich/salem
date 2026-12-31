@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("guard","Inspect or reserve local execution budgets, settle usage and classify failures",vec!["report"]),
         ("execution_observe","Submit one finalized measured task only with existing explicit expanded consent",vec!["observation"]),
         ("intentions","Inspect intent history, baseline differences and task fidelity",vec![]),
         ("intention","Record a proposal, owner decision or per-task validation",vec!["revision","action","key","actor","reason"]),
@@ -345,7 +346,9 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
                 return error(id, -32602, "invalid tool arguments");
             }
             let op = p["name"].as_str().unwrap();
-            let res = if op == "execution_observe" {
+            let res = if op == "guard" {
+                crate::guard::run(&args["report"], false)
+            } else if op == "execution_observe" {
                 crate::telemetry::observe(&args["observation"], "mcp")
             } else if op == "advise" {
                 crate::routing::advise(args)

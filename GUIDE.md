@@ -798,3 +798,62 @@ receipt and payload for delivery retries. Never retry with a new UUID.
 Compare reports across equivalent workloads and check first-pass acceptance,
 rework and coverage before adjusting routing. Salem does not tune policies
 automatically or infer model usage from byte counts.
+
+## Execution guard in 0.15.0
+
+Use one coordinator per checkout across plans. The optional guard stores
+private operational state in .salem/guard.sqlite outside the roadmap.
+It does not synchronize offline clones, inspect provider accounts, modify
+verification gates or intercept calls. The host must enforce decisions.
+Older binaries ignore these reservations. Keep all workers on the same
+guard and use unique plan-qualified task keys and window-specific IDs.
+
+Pass one JSON object per invocation to `salem guard` on stdin. Full MCP
+offers `guard` with the object under `report`. Only a trusted host using
+the CLI can open a window or attest authorization. For example in bash:
+
+```bash
+until_time=$(($(date +%s)+3600))
+echo "{\"action\":\"open\",\"until\":$until_time,\"limits\":{\"credits\":10,\"usd_micros\":500000,\"concurrency\":2}}" | salem guard
+echo '{"action":"reserve","id":"w1-review","task":"app:T1","role":"review","estimate":{"credits":2,"usd_micros":0}}' | salem guard
+echo '{"action":"status"}' | salem guard
+```
+
+Set until to the provider reset time in Unix seconds. Omitted limits are
+unknown (null). Check them externally. Supply both estimates, using zero
+only for a genuinely unused resource. Reserve implementation, recovery,
+review and verification separately before dispatch. Only reserved permits
+new work. On defer, checkpoint through Salem or wait. After interruption
+inspect outstanding IDs. Never dispatch again on already_reserved.
+Reconcile actual usage even when it exceeded estimates or the window expired:
+
+```json
+{"action":"settle","id":"w1-review","actual":{"credits":1,"usd_micros":0}}
+```
+
+Settle confirmed unused reservations with zeros. Concurrent slots return
+on settlement. Status includes cumulative estimates, current holds and
+consumption by role. Estimated concurrency counts requested slots across
+reservations. Consumed concurrency stays zero because slots are reusable.
+Opening a new window replaces expired history only after all holds settle.
+Use at most 10,000 reservations and 10,000 failure receipts per window.
+Each estimate or settlement accepts up to 1,844,674,407,370,955 USD micros.
+
+For a failed attempt report a unique id, task and observed kind:
+
+```json
+{"action":"failure","id":"w1-f1","task":"app:T1","kind":"implementation","evidence":"new-test-42"}
+```
+
+Reuse an identical report only for delivery retries. Evidence keys identify
+new observations, never raw logs. Keys use 1–96 ASCII letters, digits or
+._-: characters. The host classifies symptoms. Context requests retrieval,
+stale inputs require refresh, dependency waits, scope or ambiguity requires
+clarification, delegation requires reconciliation and quota or budget defers.
+Report loop, stalled or retry exhaustion to checkpoint. Quality and
+implementation require new evidence for retry. Tooling, infrastructure and
+interrupted work also allow a confirmed transient failure (transient=true).
+After three failures per task in a window further automatic attempts stop.
+Capability requires explicit cost approval (authorized=true via CLI) and
+a fresh reservation. Never treat a retry decision as permission to spend
+more, skip review or repeat an external effect without reconciliation.

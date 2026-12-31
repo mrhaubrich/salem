@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.15.0
+
+- Reserve role budgets per checkout, reconcile actual usage and recover interrupted reservations.
+- Classify failure reports and bound retries. Hosts retain control of dispatch, quota and authorization. Existing plans require no migration.
+
 ## 0.14.0
 
 - Added separately authorized execution summaries via CLI and MCP. Existing consent stays basic.
