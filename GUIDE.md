@@ -682,3 +682,95 @@ before matching file, symbol and content. Only changed declarations need new
 code. Receipts are disposable and do not enter the journal or telemetry.
 Small excerpts can cost more with receipts. Compare full and retained payloads
 with `python3 tests/rotation.py` before adopting reuse for a workload.
+
+## Design fidelity in 0.13.0
+
+Use one design intent per screen, breakpoint and state. Give each a distinct
+property. Keep an ordered flow for transitions and assertions for keyboard,
+screen reader and reduced motion behavior. Record why each choice matters.
+Upgrade every reader before writing a design_v1 proposal. Keep a backup of
+the journal, artifacts and matching project. An older reader rejects the new
+method. Ordinary plans remain compatible.
+
+1. Register an approved local copy via artifacts register with explicit permission.
+   Use its id, revision and blake3 below. Add wireframe, prototype, mockup, flow,
+   component, tokens or negative references alongside exactly one baseline.
+   Keep external URLs in origin. Offline work needs local copies. Check licenses
+   and access before sharing the journal or artifact directory.
+2. Propose the content below with intention propose. Supply the current plan
+   revision, key, actor and reason. Replace the example digest with the actual
+   registration result. Approve the exact proposal revision as the owner only
+   after review. A new artifact alone never changes the baseline.
+3. Request the approved design with intentions, supplying task, key and design.
+   In full MCP use the same fields. Resolve each reference before use. Stop on
+   conflicts, missing bytes or a digest mismatch. Keep a negative reference as
+   an example to avoid. Its meaning requires review.
+
+Example proposal content
+
+```json
+{
+  "scope":{"kind":"screen","id":"home.mobile","tasks":["A"]},
+  "authority":"designer","owner":"owner","strength":"locked",
+  "objective":"Save once","rationale":"Avoid repeated submissions",
+  "property":"home.mobile.ready","value":"approved","method":"design_v1",
+  "artifacts":[{"kind":"baseline","id":"screen","revision":1,"blake3":"REPLACE_WITH_DIGEST"}],
+  "design":{
+    "environment":{"platform":"web","viewport":{"width":390,"height":844},"fonts":["Inter"],"motion":"reduce"},
+    "locked":{"layout.left":12,"typography":"Inter 16","palette":"#123456","component":"enabled","focus":["name","save"],"gesture":"tap","flow":["save","success"],"motion_ms":120,"accessibility":"Save button"},
+    "tolerance":{"layout.left":2},
+    "flexible":{"helper":"Adapt wording to the locale"},
+    "max_visual_diff":0.01
+  }
+}
+```
+
+Use flat observation names for numeric tolerances. Other locked values use exact
+JSON equality, including array order. Numeric limits are absolute in the units
+of the observation. Flexible entries are advice. The environment must match
+exactly. The optional visual threshold is a fraction between zero and one.
+Choose thresholds with the owner. The example values are illustrative.
+
+```sh
+echo '{"task":"A","key":"home","design":{"role":"interaction_review","tools":[{"provider":"playwright","available":true,"authorized":true,"capabilities":["interaction"]}]}}' | salem intentions --json
+```
+
+The host supplies its current grants and capabilities. Supported providers are
+local, figma, penpot, storybook, playwright, flutter_golden, appium and image_diff.
+Salem selects a candidate and never opens URLs or runs the provider. Only ui and
+visual_review can request multimodal work with requires_vision set to true.
+If vision is unavailable, ask a human. Local manual review needs no service.
+
+| Role | Capability |
+|---|---|
+| ux_research | research |
+| flows | flow |
+| ui, implementation | inspect |
+| design_system | tokens |
+| prototyping | prototype |
+| visual_review | compare |
+| accessibility_review | accessibility |
+| interaction_review | interaction |
+
+### Comparing captures
+
+Collect a separate capture under the approved conditions and register it.
+Use a trusted runner to measure the interaction trace and visual difference.
+Salem receives those measurements as host attestations. It does not compute
+pixel similarity or authenticate actors. Keep personal data out of captures
+and observations. A validation writes the observation to the portable journal.
+
+For a preview, pass design.observation to the intentions request above. Include
+target (approved proposal number), baseline (approved digest), capture (actual
+id, revision and blake3), tool, producer, environment, observed (measured map),
+visual_diff when required, and uncertain. Compare against the original revision
+on every run. Inspect drift even within tolerance. A missing locked measurement,
+broken interaction, unavailable capture or uncertainty prevents a pass.
+
+After reporting the task, an independent reviewer uses intention validate with
+the observation at the top level, matching target, task, key, actor, reason,
+revision, method design_v1, outcome and evidence. Record failed checks or a
+deviation with its explanation. Resolve subjective issues with the owner.
+Never rebaseline automatically. Verify the task separately. The example tests
+in tests/design.py, tests/design_diff.py and tests/design_browser.py exercise
+the complete workflow. The browser test needs Playwright and Chrome.

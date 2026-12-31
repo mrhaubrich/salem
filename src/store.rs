@@ -52,7 +52,7 @@ fn load_prefix(dir: &Path, cache: &Path, limit: Option<usize>) -> Result<(State,
         paths.truncate(n);
     }
     let mut fingerprint = blake3::Hasher::new();
-    fingerprint.update(b"salem/cache/11");
+    fingerprint.update(b"salem/cache/13");
     let snapshot = if cache.file_name().is_some_and(|f| f != "unused")
         && cache
             .parent()
@@ -783,6 +783,22 @@ pub(crate) fn run_controlled(
     }
     let args = delivery.as_ref();
     state.apply_at(op, args, now)?;
+    if op == "intention"
+        && args["action"] == "validate"
+        && args["method"] == "design_v1"
+        && args["outcome"] == "passed"
+    {
+        let task = args["task"].as_str().context("design task required")?;
+        let key = args["key"].as_str().context("design key required")?;
+        let result = state.fidelity(base, task);
+        let requirement = &result["requirements"][key];
+        ensure!(
+            requirement["valid"] == true
+                && requirement["missing"] == json!([])
+                && result["conflict"] == false,
+            "unresolved design regression, stale capture or missing reference"
+        );
+    }
     if !state.intentions_empty() && state.revision != before {
         if matches!(op, "verify" | "_checked") {
             let id = args["id"].as_str().context("missing task")?;

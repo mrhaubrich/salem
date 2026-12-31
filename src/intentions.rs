@@ -1,5 +1,7 @@
 //! Each revision is a proposal until an explicit decision pins it.
 //! Actors and approvals are host attestations, never inferred from prose.
+#[path = "design.rs"]
+pub(crate) mod design;
 use super::*;
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Intentions {
@@ -14,6 +16,9 @@ impl State {
         self.intentions.history.is_empty()
     }
     pub(crate) fn intentions(&self, base: &std::path::Path, v: &Value) -> Result<Value> {
+        if v.get("design").is_some() {
+            return self.design_request(base, v);
+        }
         let mut result = json!({"revision":self.revision,"records":self.intentions});
         if let Some(task) = v.get("task") {
             let id = task.as_str().context("invalid task")?;

@@ -1,5 +1,13 @@
 # Salem changelog
 
+## 0.13.0
+
+- Pin approved screen, component and flow references by revision and content digest.
+- Route nine design roles to available, authorized host tools or local manual work.
+- Check captured behavior, environment, visual thresholds and drift against approved intent.
+- Upgrade all readers before proposing design_v1. Older binaries cannot replay those proposals.
+  Back up source, artifacts and journal together. Existing plans need no conversion.
+
 ## 0.12.0
 
 - Request intent-aware context for each handoff role via CLI or full MCP.

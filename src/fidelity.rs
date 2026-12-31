@@ -4,7 +4,7 @@ use std::path::Path;
 pub(super) fn method(m: &Value) -> bool {
     matches!(
         m.as_str(),
-        Some("deterministic" | "specialist" | "model" | "human")
+        Some("design_v1" | "deterministic" | "specialist" | "model" | "human")
     )
 }
 impl State {
@@ -49,6 +49,27 @@ impl State {
             if v["outcome"] == "deviation" {
                 nonempty(v, "deviation")?;
             }
+            if c["method"] == "design_v1" {
+                let obs = &v["observation"];
+                let producer = nonempty(obs, "producer")?;
+                let actor = nonempty(v, "actor")?;
+                ensure!(
+                    [&producer, &actor]
+                        .iter()
+                        .all(|s| s.trim() == s.as_str() && !s.chars().any(char::is_control))
+                        && producer != actor
+                        && !self
+                            .handoffs
+                            .get(&id)
+                            .and_then(Value::as_object)
+                            .is_some_and(|m| m.values().any(|h| h["contributors"]
+                                .as_array()
+                                .is_some_and(|a| a.contains(&v["actor"])))),
+                    "independent design review required"
+                );
+                ensure!(obs["target"] == r["revision"], "stale design target");
+                event["observation"] = obs.clone();
+            }
             for k in ["method", "outcome", "deviation"] {
                 event[k] = v[k].clone();
             }
@@ -79,12 +100,31 @@ impl State {
                     && e["key"] == *key
             });
             let exception = self.excepted(key, r, id);
-            let missing:Vec<_>=c["artifacts"].as_array().into_iter().flatten().filter(|a|{
+            let design = c["method"] == "design_v1";
+            let missing: Vec<Value> = if design {
+                super::intentions::design::references(base, r)
+                    .into_iter()
+                    .filter(|a| a["availability"] != "available")
+                    .collect()
+            } else {
+                c["artifacts"].as_array().into_iter().flatten().filter(|a|{
  let args=json!({"action":"verify","plan_id":r["plan_id"],"id":a["id"],"revision":a["revision"]});
  !crate::artifacts::run(base,&args).is_ok_and(|v|v["availability"]=="available")
- }).collect();
+ }).cloned().collect()
+            };
+            let comparison = if design {
+                proof.map(|p| {
+                    super::intentions::design::compare(base, r, &p["observation"])
+                        .unwrap_or_else(|e| json!({"passed":false,"error":e.to_string()}))
+                })
+            } else {
+                None
+            };
             let valid = proof.is_some_and(|p| {
-                p["outcome"] == "passed"
+                (!design
+                    || (comparison.as_ref().is_some_and(|v| v["passed"] == true)
+                        && self.require_current(base, id).is_ok()))
+                    && p["outcome"] == "passed"
                     && p["report"] == json!(self.report_keys.get(id))
                     && self.contract_key(id).is_ok_and(|k| p["contract"] == k)
             });
@@ -93,6 +133,9 @@ impl State {
                 passed = false;
             }
             requirements[key] = json!({"revision":r["revision"],"content":c,"required":required,"validation":proof,"valid":valid,"exception":exception,"missing":missing});
+            if let Some(report) = comparison {
+                requirements[key]["comparison"] = report;
+            }
         }
         json!({"conflict":conflict,"passed":passed,"requirements":requirements})
     }

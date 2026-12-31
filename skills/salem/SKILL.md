@@ -160,3 +160,11 @@ budget_tokens. Load symbols progressively. Recover cold without known or retaine
 Check stale_handoffs and preflight before acting. Keep protected requirements
 intact on overflow. Only reuse receipts for excerpts held by the authorized
 recipient in the same session, access, provider and index. Retry in full on a miss.
+
+For Salem 0.13+ UI work, inspect applicable design_v1 intentions by task and key
+with design={} before implementation. Resolve approved local pins and keep locked
+rules separate from flexible adaptations. Supply only available, authorized tools.
+Capture the real states, focus, flows, responsive layout and motion in the pinned
+environment. Compare to the approved revision, including interactions where the
+image is unchanged. Seek independent review for uncertainty. Record observations
+and do not replace the baseline without explicit owner approval.

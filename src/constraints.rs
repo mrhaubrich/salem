@@ -86,6 +86,9 @@ impl State {
                 );
             }
         }
+        if c["method"] == "design_v1" {
+            super::intentions::design::validate(c)?;
+        }
         if let Some(method) = c.get("method") {
             ensure!(super::fidelity::method(method), "invalid validation method");
         }

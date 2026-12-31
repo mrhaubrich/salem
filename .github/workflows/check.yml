@@ -53,6 +53,14 @@ jobs:
       - run: python3 tests/context.py
       - run: python3 tests/packets.py
       - run: python3 tests/rotation.py
+      - run: python3 tests/design.py
+      - run: python3 tests/design_tools.py
+      - run: python3 tests/design_diff.py
+      - name: Verify behavior with identical screenshots in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/design"
+          "$RUNNER_TEMP/design/bin/python" -m pip install playwright==1.51.0
+          "$RUNNER_TEMP/design/bin/python" tests/design_browser.py
       - run: python3 tests/decisions.py
       - run: python3 tests/monorepo.py
       - run: python3 tests/platforms.py
@@ -82,7 +90,7 @@ jobs:
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
-          base=refs/tags/v0.11.0
+          base=refs/tags/v0.12.0
           git archive "$base" | tar -x -C "$prior"
           cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
           python3 tests/package.py --build --previous "$prior/target/debug/salem"
@@ -134,6 +142,9 @@ jobs:
       - run: python tests/knowledge.py
       - run: python tests/packets.py
       - run: python tests/rotation.py
+      - run: python tests/design.py
+      - run: python tests/design_tools.py
+      - run: python tests/design_diff.py
       - run: python tests/telemetry.py
       - run: python tests/platforms.py
       - if: runner.os == 'macOS'
@@ -156,7 +167,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM019 SRM020: publish v0.12.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM021 SRM022 SRM023: publish v0.13.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -182,7 +193,7 @@ jobs:
           test "$INGEST_HOST" = "https://us.i.posthog.com"
           [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
           cargo build --locked
-          echo '{"plan_id":"roadmap","id":"v0.12.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+          echo '{"plan_id":"roadmap","id":"v0.13.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
       - name: Verify all four archives and collect release files
         run: |
           set -euo pipefail
@@ -206,6 +217,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.12.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.12.0" \
-            --notes "Intent-aware context for eleven roles, validated handoffs and scoped source reuse. Existing context calls remain compatible. Telemetry stays opt-in. Upgrade readers before writing release events. First write automatically backs up each legacy journal. Upgrade all peers together. Back up .salem and source before upgrading. Read MONOREPO.md before migrating. Installers for Linux x86-64, macOS Apple Silicon and Intel, and Windows x64."
+          gh release create v0.13.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.13.0" \
+            --notes "Design fidelity with approved offline references, nine design roles and independent checks for visual and behavioral drift. Capture and measurement tools run on the host. Upgrade all readers before using design_v1. Back up source and .salem together. Telemetry remains opt-in."
