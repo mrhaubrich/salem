@@ -1,0 +1,565 @@
+//! Per-user release discovery. Only an explicit CLI configuration can enable it.
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const RELEASE_API: &str = "https://api.github.com/repos/mrhaubrich/salem/releases/latest";
+const RELEASES: &str = "https://github.com/mrhaubrich/salem/releases/latest";
+const FRESH: i64 = 24 * 60 * 60;
+const RETAIN: i64 = 7 * FRESH;
+const RETRY: i64 = 15 * 60;
+const MAX_RESPONSE: u64 = 256 * 1024;
+const SCHEMA: u64 = 11;
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Policy {
+    #[default]
+    Disabled,
+    Manual,
+    Notify,
+    Patch,
+    Minor,
+    All,
+}
+
+impl Policy {
+    fn automatic(self) -> bool {
+        !matches!(self, Self::Disabled | Self::Manual)
+    }
+
+    fn eligible(self, change: Change) -> bool {
+        match self {
+            Self::Disabled | Self::Manual => false,
+            Self::Notify | Self::All => true,
+            Self::Patch => matches!(change, Change::Patch | Change::Stable),
+            Self::Minor => !matches!(change, Change::Major),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Change {
+    Patch,
+    Minor,
+    Major,
+    Stable,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Action {
+    #[default]
+    Status,
+    Configure,
+    Check,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct HostVersions {
+    cli: Option<String>,
+    mcp: Option<String>,
+    skill: Option<String>,
+    schema: Option<u64>,
+    provider: Option<String>,
+    peers: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    #[serde(default)]
+    action: Action,
+    policy: Option<Policy>,
+    #[serde(default)]
+    host_versions: HostVersions,
+}
+
+#[derive(Default)]
+struct State {
+    policy: Policy,
+    latest: Option<String>,
+    checked_at: Option<i64>,
+    attempted_at: Option<i64>,
+}
+
+impl State {
+    fn read(db: &Connection) -> Result<Self> {
+        let (policy, latest, checked_at, attempted_at): (String, _, _, _) = db.query_row(
+            "SELECT policy, latest, checked_at, attempted_at FROM updates WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        Ok(Self {
+            policy: serde_json::from_value(json!(policy))?,
+            latest,
+            checked_at,
+            attempted_at,
+        })
+    }
+
+    fn usable(&self, now: i64) -> Option<&str> {
+        self.latest
+            .as_deref()
+            .filter(|_| recent(self.checked_at, now, RETAIN))
+    }
+
+    fn source(&self, now: i64) -> &'static str {
+        if self.policy == Policy::Disabled {
+            "disabled"
+        } else if recent(self.checked_at, now, FRESH) {
+            "cache"
+        } else if self.usable(now).is_some() {
+            "offline_cache"
+        } else if recent(self.attempted_at, now, RETRY) {
+            "offline"
+        } else {
+            "none"
+        }
+    }
+}
+
+fn recent(timestamp: Option<i64>, now: i64, ttl: i64) -> bool {
+    timestamp.is_some_and(|then| (0..ttl).contains(&now.saturating_sub(then)))
+}
+
+fn fixture() -> bool {
+    cfg!(debug_assertions) && std::env::var("SALEM_UPDATE_TEST").as_deref() == Ok("1")
+}
+
+fn clock() -> Result<i64> {
+    if fixture() {
+        if let Ok(value) = std::env::var("SALEM_UPDATE_TEST_NOW") {
+            let timestamp: i64 = value.parse()?;
+            ensure!(timestamp >= 0, "invalid update fixture timestamp");
+            return Ok(timestamp);
+        }
+    }
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)?
+        .as_secs()
+        .try_into()?)
+}
+
+fn profile() -> Result<PathBuf> {
+    #[cfg(windows)]
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("no local profile")?);
+    #[cfg(not(windows))]
+    let root = PathBuf::from(std::env::var_os("HOME").context("no home profile")?).join(
+        if cfg!(target_os = "macos") {
+            "Library/Application Support"
+        } else {
+            ".local/state"
+        },
+    );
+    ensure!(
+        root.is_absolute()
+            && !root
+                .components()
+                .any(|c| c == std::path::Component::ParentDir),
+        "an absolute update profile path is required"
+    );
+    let dir = root.join("salem/updates");
+    for parent in dir.ancestors() {
+        ensure!(
+            !parent.is_symlink()
+                && parent
+                    .join(".git")
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == ErrorKind::NotFound)
+                && parent
+                    .join(".salem")
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == ErrorKind::NotFound),
+            "unsafe update profile location"
+        );
+    }
+    Ok(dir)
+}
+
+fn open_profile(create: bool, writable: bool) -> Result<Option<Connection>> {
+    let dir = profile()?;
+    let path = dir.join("updates.sqlite");
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        match fs::symlink_metadata(dir.join(format!("updates.sqlite{suffix}"))) {
+            Ok(metadata) => ensure!(metadata.is_file(), "unsafe update profile file"),
+            Err(e) if e.kind() == ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    if !create && !path.try_exists()? {
+        return Ok(None);
+    }
+    if create {
+        create_directory(&dir)?;
+    }
+    let mut flags = OpenFlags::SQLITE_OPEN_NOFOLLOW;
+    flags |= if writable {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+    };
+    if create {
+        flags |= OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    let db = Connection::open_with_flags(path, flags)?;
+    db.busy_timeout(Duration::from_millis(300))?;
+    db.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    if create {
+        initialize(&db)?;
+    }
+    Ok(Some(db))
+}
+
+fn initialize(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "BEGIN IMMEDIATE;
+         CREATE TABLE IF NOT EXISTS updates (
+            id INTEGER PRIMARY KEY CHECK (id = 1), policy TEXT NOT NULL,
+            latest TEXT, checked_at INTEGER, attempted_at INTEGER
+         );
+         INSERT OR IGNORE INTO updates (id, policy) VALUES (1, 'disabled');
+         CREATE TABLE IF NOT EXISTS notifications (version TEXT PRIMARY KEY);
+         COMMIT;",
+    )?;
+    Ok(())
+}
+
+fn create_directory(path: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)?;
+    Ok(())
+}
+
+fn core_version(value: &str) -> Option<[u64; 3]> {
+    let mut parts = value.split('.');
+    let mut core = [0; 3];
+    for number in &mut core {
+        let part = parts.next()?;
+        if part.is_empty()
+            || part.len() > 1 && part.starts_with('0')
+            || !part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        *number = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(core)
+}
+
+fn release_change(latest: &str) -> Option<Change> {
+    let latest = core_version(latest)?;
+    let current = CURRENT.split('+').next()?;
+    let (current, prerelease) = current
+        .split_once('-')
+        .map_or((current, false), |(core, _)| (core, true));
+    let current = core_version(current)?;
+    if latest < current {
+        return None;
+    }
+    if latest[0] != current[0] {
+        Some(Change::Major)
+    } else if latest[1] != current[1] {
+        Some(Change::Minor)
+    } else if latest[2] != current[2] {
+        Some(Change::Patch)
+    } else {
+        prerelease.then_some(Change::Stable)
+    }
+}
+
+#[derive(Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
+}
+
+fn parse_release(bytes: &[u8]) -> Result<String> {
+    ensure!(
+        bytes.len() as u64 <= MAX_RESPONSE,
+        "oversized release response"
+    );
+    let release: GitHubRelease = serde_json::from_slice(bytes)?;
+    ensure!(
+        !release.draft && !release.prerelease,
+        "unpublished or prerelease version"
+    );
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .unwrap_or(&release.tag_name);
+    ensure!(
+        core_version(version).is_some(),
+        "invalid stable release tag"
+    );
+    Ok(version.to_owned())
+}
+
+#[cfg(windows)]
+const CURL: &str = r"C:\Windows\System32\curl.exe";
+#[cfg(not(windows))]
+const CURL: &str = "/usr/bin/curl";
+
+fn fetch() -> Result<String> {
+    if fixture() {
+        return parse_release(std::env::var("SALEM_UPDATE_TEST_RELEASE")?.as_bytes());
+    }
+    let mut command = Command::new(CURL);
+    command.env_clear().args([
+        "-q",
+        "--silent",
+        "--fail",
+        "--proto",
+        "=https",
+        "--max-redirs",
+        "0",
+        "--connect-timeout",
+        "2",
+        "--max-time",
+        "3",
+        "--max-filesize",
+        "262144",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--user-agent",
+        "salem-release-discovery",
+        "--",
+        RELEASE_API,
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command
+            .env("SystemRoot", r"C:\Windows")
+            .env("WINDIR", r"C:\Windows")
+            .creation_flags(0x08000000);
+    }
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut output = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .context("missing release response stream")?
+        .take(MAX_RESPONSE + 1)
+        .read_to_end(&mut output);
+    if read.is_err() || output.len() as u64 > MAX_RESPONSE {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    read?;
+    ensure!(status.success(), "release check unavailable");
+    parse_release(&output)
+}
+
+fn refresh(db: &mut Connection, now: i64, automatic: bool) -> Result<(State, &'static str)> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let state = State::read(&tx)?;
+    if state.policy == Policy::Disabled
+        || automatic && !state.policy.automatic()
+        || recent(state.checked_at, now, FRESH)
+        || recent(state.attempted_at, now, RETRY)
+    {
+        let source = state.source(now);
+        return Ok((state, source));
+    }
+    tx.execute("UPDATE updates SET attempted_at = ? WHERE id = 1", [now])?;
+    tx.commit()?;
+    // Reserve the lookup before leaving the transaction so concurrent starts share a check.
+    let fetched = fetch().ok();
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let state = State::read(&tx)?;
+    let source = if state.policy == Policy::Disabled {
+        "disabled"
+    } else if let Some(version) = fetched.filter(|_| state.attempted_at == Some(now)) {
+        tx.execute(
+            "UPDATE updates SET latest = ?, checked_at = ? WHERE id = 1",
+            params![version, now],
+        )?;
+        "network"
+    } else if state.usable(now).is_some() {
+        "offline_cache"
+    } else {
+        "offline"
+    };
+    let state = State::read(&tx)?;
+    tx.commit()?;
+    Ok((state, source))
+}
+
+fn version_status(version: Option<&str>, local: &str) -> &'static str {
+    if version.is_some_and(|v| v.strip_prefix('v').unwrap_or(v) == local) {
+        "compatible"
+    } else {
+        "unknown"
+    }
+}
+
+fn diagnostics(host: HostVersions) -> Value {
+    let mcp_status = match host.mcp.as_deref() {
+        Some("2025-03-26" | "2025-06-18" | "2025-11-25") => "compatible",
+        Some(_) => "incompatible",
+        None => "unknown",
+    };
+    let schema_status = match host.schema {
+        Some(1..=SCHEMA) => "compatible",
+        Some(_) => "incompatible",
+        None => "unknown",
+    };
+    let peers = host
+        .peers
+        .iter()
+        .map(|(name, version)| {
+            (
+                name,
+                json!({"status": version_status(Some(version), CURRENT), "version": version}),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    json!({
+        "cli": {"status":version_status(host.cli.as_deref(), CURRENT),"version":host.cli,"local_version":CURRENT},
+        "mcp": {"status":mcp_status,"version":host.mcp,"supported":["2025-03-26","2025-06-18","2025-11-25"]},
+        "skill": {"status":version_status(host.skill.as_deref(), CURRENT),"version":host.skill,"local_version":CURRENT},
+        "schema": {"status":schema_status,"version":host.schema,"local_version":SCHEMA},
+        "provider": {"status":"unknown","version":host.provider,"reason":"requires_capability_probe"},
+        "peers": peers
+    })
+}
+
+pub fn run(args: &Value, cli: bool) -> Result<Value> {
+    let request: Request = serde_json::from_value(args.clone())?;
+    let now = clock()?;
+    let (state, source) = match request.action {
+        Action::Configure => {
+            ensure!(cli, "configure updates through the CLI");
+            let policy = request.policy.context("provide an update policy")?;
+            let db = open_profile(true, true)?.context("update profile unavailable")?;
+            let policy = serde_json::to_value(policy)?;
+            db.execute(
+                "UPDATE updates SET policy = ? WHERE id = 1",
+                [policy.as_str()],
+            )?;
+            let state = State::read(&db)?;
+            let source = state.source(now);
+            (state, source)
+        }
+        Action::Status | Action::Check => {
+            ensure!(
+                request.policy.is_none(),
+                "set update policy through configure"
+            );
+            let check = matches!(request.action, Action::Check);
+            if let Some(mut db) = open_profile(false, check)? {
+                if check {
+                    refresh(&mut db, now, false)?
+                } else {
+                    let state = State::read(&db)?;
+                    let source = state.source(now);
+                    (state, source)
+                }
+            } else {
+                (State::default(), "disabled")
+            }
+        }
+    };
+    let latest = state
+        .usable(now)
+        .filter(|_| state.policy != Policy::Disabled);
+    let change = latest.and_then(release_change);
+    Ok(json!({
+        "policy": state.policy,
+        "source": source,
+        "current_version": CURRENT,
+        "latest_version": latest,
+        "checked_at": state.checked_at.filter(|_| latest.is_some()),
+        "update_available": change.is_some(),
+        "change": change,
+        "eligible": change.is_some_and(|change| state.policy.eligible(change)),
+        "install_automatic": false,
+        "diagnostics": diagnostics(request.host_versions)
+    }))
+}
+
+pub fn notice() -> Option<String> {
+    notice_inner().ok().flatten()
+}
+
+fn notice_inner() -> Result<Option<String>> {
+    let Some(mut db) = open_profile(false, true)? else {
+        return Ok(None);
+    };
+    if !State::read(&db)?.policy.automatic() {
+        return Ok(None);
+    }
+    let now = clock()?;
+    refresh(&mut db, now, true)?;
+    take_notice(&mut db, now)
+}
+
+fn take_notice(db: &mut Connection, now: i64) -> Result<Option<String>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let state = State::read(&tx)?;
+    if !state.policy.automatic() {
+        return Ok(None);
+    }
+    let Some(version) = state.usable(now) else {
+        return Ok(None);
+    };
+    if !release_change(version).is_some_and(|change| state.policy.eligible(change)) {
+        return Ok(None);
+    }
+    let inserted = tx.execute(
+        "INSERT OR IGNORE INTO notifications (version) VALUES (?)",
+        [version],
+    )?;
+    tx.commit()?;
+    Ok((inserted == 1).then(|| format!("Salem {version} is available. {RELEASES}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notices_are_deduplicated_by_stable_version() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        initialize(&db)?;
+        let now = 900;
+        let major = env!("CARGO_PKG_VERSION_MAJOR").parse::<u64>()?;
+        let first = format!("{}.1.0", major + 1);
+        let second = format!("{}.2.0", major + 1);
+        db.execute(
+            "UPDATE updates SET policy='manual', latest=?, checked_at=?",
+            params![first, now],
+        )?;
+        assert_eq!(take_notice(&mut db, now)?, None);
+        db.execute("UPDATE updates SET policy='notify'", [])?;
+        assert!(take_notice(&mut db, now)?.is_some_and(|note| note.contains(&first)));
+        assert_eq!(take_notice(&mut db, now)?, None);
+        db.execute("UPDATE updates SET latest=?", [second])?;
+        assert!(take_notice(&mut db, now)?.is_some());
+        db.execute("UPDATE updates SET latest=?", [first])?;
+        assert_eq!(take_notice(&mut db, now)?, None);
+        Ok(())
+    }
+}

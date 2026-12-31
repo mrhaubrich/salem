@@ -187,3 +187,10 @@ from gates. Declare read_symbols and write_symbols alongside file scopes.
 For resource contention preview batch with profile portable. Reconcile
 expired_claims before takeover, preserve OS proof and review worktrees
 before manual merge. Never infer dispatch authority from a preview.
+
+### Updates and upgrades (0.17+)
+Use update status or an explicitly requested check for version diagnostics.
+Never change update policy or install an update on the user's behalf without
+authorization. Offline checks may use cached results. Treat unknown
+compatibility as unverified. Ask the user to stop writers and back up the
+journal and source before upgrading. Preserve custom skills and configurations.

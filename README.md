@@ -4,7 +4,7 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust 0.16.0
+VCS-independent planning for coding agents · Apache-2.0 · Rust 0.17.0
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
 
@@ -12,11 +12,13 @@ Salem helps coding agents plan tasks, track dependencies, and pick up where they
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
-Salem 0.16.0 adds [typed impact and portable scheduling](GUIDE.md#portable-scheduling-in-0160). It includes [budget and progress guards](GUIDE.md#execution-guard-in-0150). It includes [execution metrics](GUIDE.md#execution-metrics-in-0140) and includes [design fidelity](GUIDE.md#design-fidelity-in-0130). It includes [role-specific context and scoped reuse](GUIDE.md#role-context-in-0120). It supports [optional knowledge providers](GUIDE.md#optional-knowledge-providers-in-011) and [opt-in telemetry](TELEMETRY.md). Telemetry is disabled by default. Neither agents nor upgrades enable it.
+Salem 0.17.0 adds [update discovery and guarded upgrades](GUIDE.md#updates-in-0170). Updates are disabled by default and never install automatically.
 
-Salem 0.16.0 includes [intent preservation](GUIDE.md#intent-preservation-in-090) and source-bound checkpoints. The installation examples below target the published release.
+Salem also supports [typed impact and portable scheduling](GUIDE.md#portable-scheduling-in-0160). It includes [budget and progress guards](GUIDE.md#execution-guard-in-0150). It includes [execution metrics](GUIDE.md#execution-metrics-in-0140) and includes [design fidelity](GUIDE.md#design-fidelity-in-0130). It includes [role-specific context and scoped reuse](GUIDE.md#role-context-in-0120). It supports [optional knowledge providers](GUIDE.md#optional-knowledge-providers-in-011) and [opt-in telemetry](TELEMETRY.md). Telemetry is disabled by default. Neither agents nor upgrades enable it.
 
-See [the changelog](CHANGELOG.md) for the 0.16.0 release notes and migration details.
+Salem 0.17.0 includes [intent preservation](GUIDE.md#intent-preservation-in-090) and source-bound checkpoints. The installation examples below target the published release.
+
+See [the changelog](CHANGELOG.md) for the 0.17.0 release notes and migration details.
 **Automatic migration** begins on the first write to each old plan. Upgrade all peers together. Use `salem migration preview`, `salem capabilities` and `salem optimize` to inspect the upgrade, platform evidence and scheduling proposals. See [portable scheduling and rollback](GUIDE.md#portable-scheduling-and-upgrades-in-050).
 
 ## Monorepos and offline work
@@ -25,22 +27,24 @@ See [the changelog](CHANGELOG.md) for the 0.16.0 release notes and migration det
 
 Salem 0.7.0 adds [release roadmaps](GUIDE.md#release-roadmaps-in-070). Upgrade all readers before writing schema 9 release events.
 
-## Install Salem 0.16.0
+## Install Salem 0.17.0
 
-**Agent setup** — The 0.16.0 installers below configure detected agents by default.
+**Agent setup** — The 0.17.0 installers below configure detected agents by default.
 
 The installers install the Salem skill and register the local MCP server for supported user profiles. They print each result and path in the terminal without creating an installation log. Restart your agent after setup. For the binary alone, set `SALEM_NO_AGENTS=1` or use PowerShell’s `-NoAgents`. See the [profile paths and recovery instructions](GUIDE.md#installer-agent-setup).
 
-Salem is a local CLI and MCP server. The 0.16.0 package set is intended for Linux x86-64, macOS Intel and Apple Silicon, and Windows x64; prebuilt packages need no Rust installation. Before upgrading, remove a skill installed with the old binary using that binary, then stop writers and back up the full project, including `.salem`, matching source files, untracked files and the current executable, to a separate location. Install the updated skill after upgrading. Verify the backup is readable and test the new executable against a disposable copy. Keep the backup and executable together for rollback; older releases cannot read newer journal events.
+Salem is a local CLI and MCP server. The 0.17.0 package set supports Linux x86-64, macOS Intel and Apple Silicon, and Windows x64. Prebuilt packages need no Rust installation. Before upgrading, stop all Salem writers and agents. Back up the executable, project journal and matching source files, including untracked files, to a separate location. Keep this backup until the new version has been verified. Older binaries cannot read newer journal events.
+
+The installer requires explicit confirmation when replacing a different executable. Use the stopped-writers commands below after completing the backup. Stock 0.16 skills can be upgraded. Customized skills and existing client configurations are preserved for review.
 
 ### macOS and Linux
 
 The script selects Apple Silicon or Intel on macOS and x86-64 on Linux. It checks SHA-256 and the version before replacing `~/.local/bin/salem`. No sudo is needed.
 
 ```sh
-curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.16.0/install.sh -o install.sh
+curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.17.0/install.sh -o install.sh
 # Review the script before running it.
-sh install.sh
+sh install.sh --confirm-stopped  # only after stopping writers and backing up
 export PATH="$HOME/.local/bin:$PATH"
 salem --version
 ```
@@ -52,9 +56,9 @@ Keep the PATH change in your shell profile if needed. In fish, use `fish_add_pat
 Use PowerShell on a local NTFS drive. The script installs `salem.exe` in `%LOCALAPPDATA%\Programs\Salem` and adds that directory to your user PATH. No administrator privileges are needed.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.16.0/install.ps1 -OutFile .\install.ps1
+Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.17.0/install.ps1 -OutFile .\install.ps1
 # Review the script before running it.
-.\install.ps1
+.\install.ps1 -ConfirmStopped  # only after stopping writers and backing up
 salem --version
 ```
 
@@ -62,7 +66,7 @@ Use `-InstallDir` for a custom directory, `-NoPath` to skip PATH changes or `-Ve
 
 ### Manual installation and verification
 
-Open the [0.16.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.16.0) and download `SHA256SUMS` and the archive for your system.
+Open the [0.17.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.17.0) and download `SHA256SUMS` and the archive for your system.
 
 | System | Archive |
 | --- | --- |
@@ -76,6 +80,14 @@ Compare the archive digest with its exact entry in `SHA256SUMS` using `shasum -a
 Extract the archive. Copy the executable inside the `salem` folder to a directory on PATH. Alternatively, point the installer at the directory containing the downloaded archive and checksums with `SALEM_RELEASE_DIR` or `-ReleaseDir`. Run `salem --version` and `salem status` in your project. See the [operator guide](GUIDE.md) to connect your agent.
 
 To uninstall, [remove any agent integrations first](GUIDE.md#installer-agent-setup), then remove the installed executable and any PATH entry you added. Preserve your project journal. For rollback, restore the previous binary and matching journal backup together.
+
+### Rollback
+
+Stop writers again. On Linux or macOS run `sh install.sh --confirm-stopped --rollback`.
+On Windows run `.\install.ps1 -ConfirmStopped -Rollback`. Rollback uses the
+retained executable backup and its checksum receipt without downloading a
+release. Restore the matching project backup separately if the newer version
+wrote journal events. Review customized integrations manually.
 
 ### Build from source
 

@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.17.0
+
+- Add cached, policy-controlled update discovery and compatibility diagnostics. Checks work offline with bounded cached results and never install automatically.
+- Add guarded installation and rollback for executable and stock skill upgrades. Stop writers and retain a matching project backup before upgrading. Customized integrations remain under user control.
+
 ## 0.16.0
 
 - Added typed links, transitive invalidation and explicit symbol conflicts across reservations and offline handoffs.

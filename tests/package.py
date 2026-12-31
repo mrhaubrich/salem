@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
-    assert version == '0.16.0'
+    assert version == '0.17.0'
     lock = tomllib.loads(Path('Cargo.lock').read_text())
     assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
     assert f'version={version}' in Path('scripts/install.sh').read_text()
@@ -150,7 +150,8 @@ with tempfile.TemporaryDirectory() as tmp:
     home.mkdir()
     env = os.environ | dict(SALEM_RELEASE_DIR=str(local), SALEM_INSTALL_DIR=str(dest),
                             HOME=str(home), USERPROFILE=str(home), CODEX_HOME=str(home/'.codex'),
-                            XDG_CONFIG_HOME=str(home/'.config'), APPDATA=str(home/'AppData'))
+                            XDG_CONFIG_HOME=str(home/'.config'), APPDATA=str(home/'AppData'),
+                            LOCALAPPDATA=str(home/'Local'))
 
     install = (['pwsh', '-NoProfile', '-File', 'scripts/install.ps1', '-InstallDir', str(dest),
                 '-ReleaseDir', str(local), '-NoPath'] if windows else ['sh', 'scripts/install.sh'])
@@ -191,6 +192,78 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'opencode skill skipped' in output and skill.read_text() == 'custom'
     assert 'claude MCP skipped' in output and 'private fixture' not in output
     assert profiles['claude'][1].read_text() == '{bad private fixture'
+    # Upgrade a disposable installation. The old binary is deliberately inert.
+    upgrade_dest = Path(tmp)/'upgrade tools'
+    upgrade_dest.mkdir()
+    old = b'previous Salem executable fixture'
+    installed = upgrade_dest/exe
+    installed.write_bytes(old)
+    installed.chmod(0o755)
+    upgrade_home = Path(tmp)/'upgrade home'
+    upgrade_home.mkdir()
+    (upgrade_home/'.codex').mkdir()
+    (upgrade_home/'.claude').mkdir()
+    stock = upgrade_home/'.agents/skills/salem'
+    custom = upgrade_home/'.claude/skills/salem'
+    stock.mkdir(parents=True)
+    custom.mkdir(parents=True)
+    previous_skill = Path('src/skill-0.16.md').read_bytes()
+    (stock/'SKILL.md').write_bytes(previous_skill)
+    for name in ('assets/icon.png', 'agents/openai.yaml'):
+        target_file = stock/name
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path('skills/salem')/name, target_file)
+    (custom/'SKILL.md').write_text('customized skill')
+    upgrade_env = env | dict(SALEM_INSTALL_DIR=str(upgrade_dest),
+        HOME=str(upgrade_home), USERPROFILE=str(upgrade_home),
+        CODEX_HOME=str(upgrade_home/'.codex'), APPDATA=str(upgrade_home/'AppData'),
+        LOCALAPPDATA=str(upgrade_home/'Local'), XDG_CONFIG_HOME=str(upgrade_home/'.config'),
+        SALEM_NO_AGENTS='0')
+    upgrade_command = [str(upgrade_dest) if arg == str(dest) else arg for arg in install]
+    confirm = '-ConfirmStopped' if windows else '--confirm-stopped'
+    rollback = '-Rollback' if windows else '--rollback'
+    def upgrade(*flags, ok=True, environment=None):
+        command = list(upgrade_command)
+        if windows and environment and 'SALEM_RELEASE_DIR' in environment:
+            command[command.index('-ReleaseDir') + 1] = environment['SALEM_RELEASE_DIR']
+        result = subprocess.run(command + list(flags), env=environment or upgrade_env,
+                                capture_output=True, text=True, timeout=60)
+        assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
+        return result
+    upgrade(ok=False)
+    assert installed.read_bytes() == old
+    # A staged upgrade interrupted before replacement must be recoverable.
+    pending = upgrade_dest/'.salem-upgrade'
+    pending.mkdir()
+    (pending/'previous').write_bytes(old)
+    (pending/'sha256').write_text(f"{digest(binary)} {digest(installed)}\n")
+    upgrade(ok=False)
+    assert not pending.exists() and installed.read_bytes() == old
+    upgrade(confirm)
+    previous = upgrade_dest/('salem.previous.exe' if windows else 'salem.previous')
+    receipt = upgrade_dest/'.salem-previous.sha256'
+    assert previous.read_bytes() == old and receipt.is_file()
+    assert digest(installed) == digest(binary)
+    assert (stock/'SKILL.md').read_bytes() == (binary.parent/'skills/salem/SKILL.md').read_bytes()
+    assert (custom/'SKILL.md').read_text() == 'customized skill'
+    # Recreate the durable state left after replacement but before finalization.
+    pending = upgrade_dest/'.salem-upgrade'
+    pending.mkdir()
+    shutil.copyfile(previous, pending/'previous')
+    (pending/'sha256').write_bytes(receipt.read_bytes())
+    upgrade()
+    assert not pending.exists() and previous.read_bytes() == old
+    upgrade(rollback, ok=False)
+    previous.write_bytes(b'tampered')
+    upgrade(confirm, rollback, ok=False)
+    assert digest(installed) == digest(binary)
+    previous.write_bytes(old)
+    previous.chmod(0o755)
+    # Rollback is local and must not consult the release directory.
+    upgrade(confirm, rollback, environment=upgrade_env | dict(SALEM_RELEASE_DIR=str(local/'absent')))
+    assert installed.read_bytes() == old
+    assert (stock/'SKILL.md').read_bytes() == previous_skill
+    assert (custom/'SKILL.md').read_text() == 'customized skill'
     with (local/archive.name).open('ab') as stream:
         stream.write(b'corrupt')
     bad = subprocess.run(install, env=env, capture_output=True, text=True)

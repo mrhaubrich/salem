@@ -910,3 +910,57 @@ use sync-export, sync-preview and explicit sync-apply with matching sources.
 Separate coordinators cannot enforce global reservations. Cross-project
 coordination remains P3 because offline copies need explicit reconciliation
 and a shared lock would change their operating model.
+
+## Updates in 0.17.0
+
+Inspect the local policy with `salem update --json` and a stdin report. Full MCP
+exposes the same report through the update tool's report argument.
+
+```sh
+echo '{"action":"status"}' | salem update --json
+echo '{"action":"configure","policy":"manual"}' | salem update --json
+echo '{"action":"check","host_versions":{"cli":"0.17.0","mcp":"2025-06-18","schema":11,"peers":{"worker":"0.17.0"}}}' | salem update --json
+```
+
+Disabled skips checks. Manual permits explicit checks without notifications.
+Notify reports newer stable releases. Patch, minor and all limit eligible
+notifications to patch, patch and minor, or patch, minor and major releases,
+respectively. All policies exclude drafts and prereleases. No policy installs
+anything automatically. Official check results are fresh for 24 hours and
+retained for up to seven days for offline use. Failed checks retry after a
+15-minute delay. Offline planning continues without a release result.
+
+Diagnostics report known CLI, MCP and schema compatibility and inspect the
+versions supplied for skills, providers and peers. Unknown means compatibility
+has not been established. Mixed peer versions need coordination before writing
+shared events. Supply observed versions only.
+
+### Upgrade and rollback
+
+Stop all Salem writers and agents before upgrading. Back up the executable,
+project journal and matching source files together. Use the installer’s explicit
+stopped-writers confirmation for an upgrade. Preserve customized skills and
+client configuration and inspect the installer’s terminal output. Stock 0.16
+skills can be replaced with the current stock skill. Customized skills require
+manual review. Keep the previous executable and backup until verification is
+complete. A rollback restores the previous executable and stock skill where
+applicable. Restore the matching project backup separately if newer journal
+events were written. See the README for platform commands.
+
+Automatic notices appear once per eligible stable version on interactive
+help, status, start, resume or health commands. Explicit JSON and MCP calls
+never print a startup notice. Only CLI configure can enable discovery.
+The request goes to GitHub's latest release API for mrhaubrich/salem and
+does not include project content or host_versions. Update consent is
+independent of telemetry. A prerelease build may be offered the stable
+release with the same numeric version. No background service is installed.
+
+On Unix, the installer checks cooperating 0.17+ writer leases and blocks new
+writers during replacement. Old binaries, other installations and offline
+peers still need operator coordination. After an abrupt stop, verify the
+installer PID recorded under .salem-install.lock and confirm no installer
+is running before clearing a stale lock directory. Rerun the installer to
+reconcile an unfinished replacement. Preserve .salem-upgrade and the previous
+binary and checksum receipt. Keep a separate project backup. Existing plans
+are enriched through normal preflight and migration on use. Installation
+itself does not rewrite project files or synchronize other machines.

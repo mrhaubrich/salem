@@ -14,6 +14,7 @@ mod routing;
 mod store;
 mod strict;
 mod telemetry;
+mod updates;
 mod workflow;
 
 use anyhow::Result;
@@ -35,6 +36,38 @@ fn canonical(path: &std::path::Path) -> std::io::Result<bool> {
 
 fn main() -> Result<()> {
     let mut op = std::env::args().nth(1).unwrap_or_default();
+    if matches!(
+        op.as_str(),
+        "start" | "resume" | "health" | "status" | "help" | "--help" | "-h" | ""
+    ) && std::io::stderr().is_terminal()
+        && !std::env::args().any(|a| a == "--json")
+    {
+        if let Some(notice) = updates::notice() {
+            eprintln!("{notice}")
+        }
+    }
+    #[cfg(unix)]
+    if op == "check-writers" {
+        let p = std::env::args_os()
+            .nth(2)
+            .ok_or_else(|| anyhow::anyhow!("installation directory required"))?;
+        return install::check_writers(std::path::Path::new(&p));
+    }
+    #[cfg(unix)]
+    let _writer = if matches!(
+        op.as_str(),
+        "--version"
+            | "-V"
+            | "client"
+            | "upgrade-skill"
+            | "rollback-skill"
+            | "install-skill"
+            | "remove-skill"
+    ) {
+        None
+    } else {
+        install::writer_lease()?
+    };
     let migration = op == "migration";
     if migration {
         let sub = std::env::args().nth(2).unwrap_or_default();
@@ -47,7 +80,8 @@ fn main() -> Result<()> {
     match op.as_str(){
         "telemetry"=>telemetry::command(&std::env::args().nth(2).unwrap_or_default())?,
         "--version"|"-V"=>println!("salem {}",env!("CARGO_PKG_VERSION")),
-        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: guard | telemetry enable|enable-execution|observe|report|retention|disable|status|inspect | knowledge | recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: update | upgrade-skill DIR | rollback-skill DIR | guard | telemetry enable|enable-execution|observe|report|retention|disable|status|inspect | knowledge | recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        "upgrade-skill"|"rollback-skill"=>{let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;println!("{}",install::transition(std::path::Path::new(&path),op=="rollback-skill")?);},
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
@@ -75,7 +109,7 @@ fn main() -> Result<()> {
                 anyhow::ensure!(args.is_object() && args.get("parallel").is_none() && args.get("limit").is_none(),"provide one parallel count");
                 args["parallel"]=json!(std::env::args().nth(3).map(|s|s.parse::<u64>()).transpose()?.unwrap_or(4));
             }
-            let result=if op=="guard"{guard::run(&args,true)}else if matches!(op.as_str(),"start"|"resume"|"finish"|"progress"|"health"){
+            let result=if op=="update"{updates::run(&args,true)}else if op=="guard"{guard::run(&args,true)}else if matches!(op.as_str(),"start"|"resume"|"finish"|"progress"|"health"){
                 workflow::run(&op,&args,None)
             } else {
                 let compact=match args.as_object_mut().and_then(|m|m.remove("verbosity")).as_ref().map(Value::as_str){
