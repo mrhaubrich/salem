@@ -193,13 +193,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'claude MCP skipped' in output and 'private fixture' not in output
     assert profiles['claude'][1].read_text() == '{bad private fixture'
     # Upgrade a disposable installation. The old binary is deliberately inert.
-    upgrade_dest = Path(tmp)/'upgrade tools'
+    upgrade_dest = (Path(tmp)/'upgrade tools').resolve()
     upgrade_dest.mkdir()
     old = b'previous Salem executable fixture'
     installed = upgrade_dest/exe
     installed.write_bytes(old)
     installed.chmod(0o755)
-    upgrade_home = Path(tmp)/'upgrade home'
+    upgrade_home = (Path(tmp)/'upgrade home').resolve()
     upgrade_home.mkdir()
     (upgrade_home/'.codex').mkdir()
     (upgrade_home/'.claude').mkdir()
