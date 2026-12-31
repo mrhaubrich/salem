@@ -39,6 +39,8 @@ jobs:
       - run: python3 tests/optimization.py
       - run: python3 tests/knowledge.py
       - run: python3 tests/telemetry.py
+      - run: python3 tests/execution.py
+      - run: python3 tests/efficiency.py
       - run: python3 tests/usage.py
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
@@ -90,7 +92,7 @@ jobs:
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
-          base=refs/tags/v0.12.0
+          base=refs/tags/v0.13.0
           git archive "$base" | tar -x -C "$prior"
           cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
           python3 tests/package.py --build --previous "$prior/target/debug/salem"
@@ -146,6 +148,8 @@ jobs:
       - run: python tests/design_tools.py
       - run: python tests/design_diff.py
       - run: python tests/telemetry.py
+      - run: python tests/execution.py
+      - run: python tests/efficiency.py
       - run: python tests/platforms.py
       - if: runner.os == 'macOS'
         run: python tests/features.py
@@ -167,7 +171,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM021 SRM022 SRM023: publish v0.13.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM024 SRM025: publish v0.14.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -193,7 +197,7 @@ jobs:
           test "$INGEST_HOST" = "https://us.i.posthog.com"
           [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
           cargo build --locked
-          echo '{"plan_id":"roadmap","id":"v0.13.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+          echo '{"plan_id":"roadmap","id":"v0.14.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
       - name: Verify all four archives and collect release files
         run: |
           set -euo pipefail
@@ -217,6 +221,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.13.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.13.0" \
-            --notes "Design fidelity with approved offline references, nine design roles and independent checks for visual and behavioral drift. Capture and measurement tools run on the host. Upgrade all readers before using design_v1. Back up source and .salem together. Telemetry remains opt-in."
+          gh release create v0.14.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.14.0" \
+            --notes "Optional execution metrics and daily quality reports. Hosts can report retries, measured costs and review outcomes via CLI or MCP. Existing consent stays basic. Upgrade all readers before opting into expanded telemetry."

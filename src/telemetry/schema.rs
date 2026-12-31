@@ -1,5 +1,5 @@
 use super::*;
-const COMMANDS: &str = "knowledge plan start progress finish resume health revise recalculate intention intentions recovery artifacts handoff preflight roadmap release-set release-record draft advise status detect migrate import rollback queue batch isolate review-work hook intent reconcile patch simulate migration-status migration-preview migration-rollback optimize capabilities attest proof-export proof-import projects combine sync-export sync-preview sync-apply context decisions impact preview invalidate validate takeover next claim checkpoint complete check versioning export-plan changes refresh resolve git-changes merge-preview reimport audit verify block unblock";
+const COMMANDS: &str = "execution knowledge plan start progress finish resume health revise recalculate intention intentions recovery artifacts handoff preflight roadmap release-set release-record draft advise status detect migrate import rollback queue batch isolate review-work hook intent reconcile patch simulate migration-status migration-preview migration-rollback optimize capabilities attest proof-export proof-import projects combine sync-export sync-preview sync-apply context decisions impact preview invalidate validate takeover next claim checkpoint complete check versioning export-plan changes refresh resolve git-changes merge-preview reimport audit verify block unblock";
 const STAGES: &str = "research planning architecture implementation test_design test_implementation verification debugging review replanning documentation";
 
 #[derive(Deserialize, Serialize)]
@@ -20,6 +20,9 @@ fn allowed(word: &Value, list: &str) -> bool {
 }
 
 impl Bucket {
+    pub(super) fn execution(&self) -> bool {
+        self.event == execution::EVENT
+    }
     fn valid_dimensions(event: &str, d: &Value) -> bool {
         let Some(fields) = d.as_object() else {
             return false;
@@ -41,6 +44,21 @@ impl Bucket {
         }
         let op = d["command_category"].as_str().unwrap_or_default();
         let extra = match (event, op) {
+            (execution::EVENT, "execution") => {
+                if !fields.iter().all(|(k, v)| {
+                    matches!(
+                        k.as_str(),
+                        "command_category"
+                            | "transport"
+                            | "salem_version"
+                            | "os_family"
+                            | "architecture"
+                    ) || execution::dimension(k, v)
+                }) {
+                    return false;
+                }
+                fields.len() - 5
+            }
             ("command_executed", _)
             | ("migration_completed", "import" | "migration-rollback")
             | ("task_completed", "verify")
@@ -91,18 +109,27 @@ impl Bucket {
         fields.len() == 5 + extra
     }
     pub(super) fn valid(&self) -> bool {
-        (self.sums.is_empty() || self.event == "stage_completed")
+        matches!(self.success.checked_add(self.failure), Some(1..=1_000_000))
+            && (self.sums.is_empty()
+                || self.event == "stage_completed"
+                || self.event == execution::EVENT)
             && self.sums.iter().all(|(k, v)| {
+                if self.event == execution::EVENT {
+                    return execution::valid_sum(
+                        k,
+                        *v,
+                        u64::from(self.success) + u64::from(self.failure),
+                    );
+                }
                 cap(k)
                     .is_some_and(|c| *v <= c * (u64::from(self.success) + u64::from(self.failure)))
             })
             && valid_id(&self.uuid)
-            && matches!(self.success.checked_add(self.failure), Some(1..=1_000_000))
             && Self::valid_dimensions(&self.event, &self.dimensions)
     }
     pub(super) fn payload(&self, id: &str) -> Value {
         let mut p = self.dimensions.clone();
-        p["telemetry_schema_version"] = json!(1);
+        p["telemetry_schema_version"] = json!(if self.event == execution::EVENT { 2 } else { 1 });
         p["execution_count"] = json!(self.success + self.failure);
         p["success_count"] = json!(self.success);
         p["failure_count"] = json!(self.failure);
@@ -116,6 +143,50 @@ impl Bucket {
 }
 
 impl State {
+    pub(super) fn enqueue_execution(
+        &mut self,
+        now: u64,
+        dimensions: Value,
+        sums: std::collections::BTreeMap<String, u64>,
+        ok: bool,
+    ) -> Result<()> {
+        self.enqueue(now, execution::EVENT, dimensions, sums, ok)
+    }
+    fn enqueue(
+        &mut self,
+        now: u64,
+        event: &str,
+        dimensions: Value,
+        sums: std::collections::BTreeMap<String, u64>,
+        ok: bool,
+    ) -> Result<()> {
+        if let Some(b) = self.queue.iter_mut().skip(self.frozen).find(|b| {
+            b.sums.keys().eq(sums.keys())
+                && b.event == event
+                && b.dimensions == dimensions
+                && b.success + b.failure < 1_000_000
+                && now.saturating_sub(b.created) < INTERVAL
+        }) {
+            for (k, v) in sums {
+                *b.sums.entry(k).or_default() += v;
+            }
+            b.success += u32::from(ok);
+            b.failure += u32::from(!ok);
+        } else if self.queue.len() < LIMIT {
+            self.queue.push(Bucket {
+                sums,
+                created: now,
+                uuid: uuid()?,
+                event: event.into(),
+                dimensions,
+                success: u32::from(ok),
+                failure: u32::from(!ok),
+            });
+        } else if event == execution::EVENT {
+            anyhow::bail!("telemetry queue full");
+        }
+        Ok(())
+    }
     pub(super) fn collect(
         &mut self,
         now: u64,
@@ -150,29 +221,7 @@ impl State {
             if !Bucket::valid_dimensions(event, &dimensions) {
                 return Ok(());
             }
-            if let Some(b) = self.queue.iter_mut().skip(self.frozen).find(|b| {
-                b.sums.keys().eq(sums.keys())
-                    && b.event == event
-                    && b.dimensions == dimensions
-                    && b.success + b.failure < 1_000_000
-                    && now.saturating_sub(b.created) < INTERVAL
-            }) {
-                for (k, v) in sums {
-                    *b.sums.entry(k).or_default() += v;
-                }
-                b.success += u32::from(ok);
-                b.failure += u32::from(!ok);
-            } else if self.queue.len() < LIMIT {
-                self.queue.push(Bucket {
-                    sums,
-                    created: now,
-                    uuid: uuid()?,
-                    event: event.into(),
-                    dimensions,
-                    success: u32::from(ok),
-                    failure: u32::from(!ok),
-                });
-            }
+            self.enqueue(now, event, dimensions, sums, ok)?;
             Ok(())
         };
         add("command_executed", result.is_some(), Value::Null)?;

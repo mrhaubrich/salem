@@ -774,3 +774,27 @@ deviation with its explanation. Resolve subjective issues with the owner.
 Never rebaseline automatically. Verify the task separately. The example tests
 in tests/design.py, tests/design_diff.py and tests/design_browser.py exercise
 the complete workflow. The browser test needs Playwright and Chrome.
+
+## Execution metrics in 0.14.0
+
+After [expanded consent](TELEMETRY.md#expanded-consent-and-public-schema-v2),
+a host can pipe one JSON object to `salem telemetry observe` or call MCP
+`execution_observe` with that object under `observation`. For example,
+construct the object from actual host measurements in Python:
+
+```python
+import uuid
+observation = dict(receipt=str(uuid.uuid4()), completed_at=finished_unix_seconds,
+                   accepted=final_acceptance, attempts=measured_attempts)
+```
+
+Include 1–64 attempts in order, including failures. Each is a map of
+nonnegative integer measurements such as input_tokens, output_tokens,
+duration_ms and cost_usd_micros. Measure serialized Salem traffic in
+request_bytes and reply_bytes separately. Omit unknown values. Optional
+dimensions describe the whole execution. Use mixed where supported if
+routing changed. Add escaped_defects only when measured. Reuse the exact
+receipt and payload for delivery retries. Never retry with a new UUID.
+Compare reports across equivalent workloads and check first-pass acceptance,
+rework and coverage before adjusting routing. Salem does not tune policies
+automatically or infer model usage from byte counts.

@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("execution_observe","Submit one finalized measured task only with existing explicit expanded consent",vec!["observation"]),
         ("intentions","Inspect intent history, baseline differences and task fidelity",vec![]),
         ("intention","Record a proposal, owner decision or per-task validation",vec!["revision","action","key","actor","reason"]),
         ("recovery","Inspect durable checkpoints and unresolved effects",vec![]),
@@ -62,7 +63,7 @@ fn tools() -> Vec<Value> {
             props[key]=match key{
                 "revision"|"base_revision"|"step"=>json!({"type":"integer","minimum":0}),
                 "approve"=>json!({"type":"boolean"}),
-                "proof"|"sources"|"report"=>json!({"type":"object"}),
+                "observation"|"proof"|"sources"|"report"=>json!({"type":"object"}),
                 _=>json!({"type":"string"}),
             };
         }
@@ -344,7 +345,9 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
                 return error(id, -32602, "invalid tool arguments");
             }
             let op = p["name"].as_str().unwrap();
-            let res = if op == "advise" {
+            let res = if op == "execution_observe" {
+                crate::telemetry::observe(&args["observation"], "mcp")
+            } else if op == "advise" {
                 crate::routing::advise(args)
             } else if everyday {
                 crate::workflow::run(op, args, Some(control))

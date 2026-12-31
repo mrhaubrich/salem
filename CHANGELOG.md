@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.14.0
+
+- Added separately authorized execution summaries via CLI and MCP. Existing consent stays basic.
+- Added daily quality, coverage and efficiency reports with configurable retention. See [privacy and rollback](TELEMETRY.md).
+
 ## 0.13.0
 
 - Pin approved screen, component and flow references by revision and content digest.

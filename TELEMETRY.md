@@ -35,7 +35,7 @@ requirements, preserved intent, repository or Git information, paths, file
 names, machine or user names, hardware IDs, email, environment values, secrets,
 exception text, stack traces, images, recordings or arbitrary strings are
 part of the contract. The separate SALEM_USAGE diagnostic stream is never
-forwarded. No provider or model IDs are sent. CLI and MCP operations can
+forwarded. No account IDs or exact model names are sent. CLI and MCP operations can
 contribute after consent. Recognized CI environments suppress collection.
 
 ## Public schema v1
@@ -81,7 +81,7 @@ Never add cached tokens to input or reasoning tokens to output. No percentiles
 from sums, no person-level analysis and no claim that these self-selected
 observations establish savings. Ingestion dates can lag execution. No unique
 task linkage, tokens per completed task, real update outcomes, crash reports,
-parallel speedup or causal comparisons are available in this version.
+parallel speedup or causal comparisons are available in schema v1.
 
 ## Storage, failures and abuse
 
@@ -110,3 +110,46 @@ consume quota, or distort dashboards. Local validation does not authenticate
 a remote sender. Monitor quotas and anomalous distributions. Use a separate
 rate-limiting ingestion gateway if direct ingestion becomes unsuitable.
 There is no paid service requirement or user-configurable destination.
+
+## Expanded consent and public schema v2
+
+Upgrade every binary sharing the profile first. Only explicit
+`salem telemetry enable-execution` authorizes both basic and expanded
+collection. Check `execution_enabled` with `salem telemetry status`.
+Basic consent alone stays basic. To revoke both, erase local measurements
+and prepare for rollback, run `salem telemetry disable` with the newer
+binary. Older readers may reject expanded state. Enable basic again only
+if desired. Nothing here grants permission through MCP.
+
+The host supplies one final outcome via [CLI or MCP](GUIDE.md#execution-metrics-in-0140).
+A random UUIDv4 receipt stays local for replay detection for 24 hours
+from completion (1024 outstanding maximum). Never derive it from a task.
+Completion must be after or at consent, within the retained UTC days and
+less than 24 hours old. The receipt and exact completion time are excluded
+from uploads. The profile holds daily sums, coverage and replay metadata.
+`salem telemetry retention 7` sets local retention to seven UTC days
+(range 1–30, default 14). Pruning happens on use. Shortening retention
+does not change the upload queue or PostHog retention.
+
+The execution_summary event uses telemetry_schema_version 2, installation
+and delivery metadata, command_category execution, transport, OS family,
+architecture and Salem version. Optional closed categories include
+model_tier (0–5), effort, domain, pipeline, provider (local, openai,
+anthropic, google, github, other or mixed), review and fidelity.
+See [the allowlist and limits](src/telemetry/execution.rs).
+Sum execution_count, success_count (accepted), failure_count (rejected), attempts,
+retries, first_pass (accepted in one attempt), reworked (multiple attempts)
+and available escaped_defects. Optional sums cover token categories from
+v1, model_tokens (input plus output), duration_ms, review_ms, rework_ms,
+orchestration_ms, premium_calls, provider_calls, escalations, cost_usd_micros,
+cache_hits, cache_lookups, request_bytes and reply_bytes.
+
+`salem telemetry report` shows retained aggregates. Divide first_pass
+and reworked by all observed tasks. Context reuse divides hits by lookups.
+Per accepted metrics charge all attempts including rejected work against
+accepted tasks. Missing attempts' metrics invalidate that task's metric.
+Check measured_tasks and measured_subtotals for partial coverage. Incomplete
+totals and ratios with missing inputs or zero denominators are null.
+Never combine v1 handoff and v2 execution sums. Outcomes are host attestations,
+independent of Salem verification. Missing hosts and dropped submissions
+can bias comparisons.
