@@ -93,7 +93,8 @@ impl State {
         }
         rows.sort_by_cached_key(|r| {
             let t = &self.tasks[r["id"].as_str().unwrap()];
-            let age = r["wait"].as_u64().unwrap();
+            let age = r["wait"].as_u64().unwrap()
+                + self.parallel_age.get(&t.id).copied().unwrap_or_default();
             let contention = t.exclusive().map(|k| pressure[k.as_str()] - 1).sum::<u64>();
             let priority = 25 * u64::from(t.importance)
                 + r["path_effort"].as_u64().unwrap().min(40)

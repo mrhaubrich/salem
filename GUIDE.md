@@ -897,7 +897,7 @@ echo '{"profile":"portable","waves":3,"unavailable_resources":["gpu"]}' | salem 
 
 The portable profile weighs importance, remaining path effort, unlocks
 and accumulated wait against exclusive resource contention. Tasks waiting
-40 scheduling rounds receive priority. A batch previews up to four tasks
+40 recorded next, claim or wave rounds receive priority. A batch previews up to four tasks
 by default across eligible phases. Execution platforms constrain where work
 runs. Native proof is still required at verification when configured.
 

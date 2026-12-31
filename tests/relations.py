@@ -65,3 +65,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(call('batch',limit=8)['ids'])==5
     assert call('impact',id='A')['affected']==['A']
 print('Typed graph, portable contention, concurrent phases and stale grants passed')
+
+# An older ready task outranks a newly unlocked peer, only in portable mode.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    call('plan',revision=0,tasks=[task('A','a',requires=['X']),task('B','b'),task('X','x')])
+    call('claim',revision=1,id='X',worker='one',lease_seconds=120)
+    call('finish',revision=2,id='X',worker='one',evidence='tested')
+    call('verify',revision=3,id='X',evidence='review')
+    for _ in range(2):
+        assert call('batch')['ids']==['A','B']
+        assert call('batch',profile='portable')['ids']==['B','A']
+        shutil.rmtree(root/'.salem/cache',ignore_errors=True)

@@ -201,6 +201,9 @@ impl State {
                 if let Some(n) = self.failures.get(&id) {
                     next.failures.insert(id.clone(), *n);
                 }
+                if let Some(age) = self.parallel_age.get(&id) {
+                    next.parallel_age.insert(id.clone(), *age);
+                }
                 if let Some(age) = self.age.get(&id) {
                     next.age.insert(id, *age);
                 }

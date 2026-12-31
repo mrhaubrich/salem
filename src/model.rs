@@ -154,6 +154,8 @@ pub struct State {
     imported: Option<(usize, String)>,
     policy: String,
     phases: Vec<String>,
+    // Required so snapshots predating parallel age are rebuilt from the journal.
+    parallel_age: BTreeMap<String, u64>,
     age: BTreeMap<String, u64>,
     worker: Option<String>,
     groups: BTreeSet<String>,
@@ -623,6 +625,10 @@ impl State {
                 ensure!((1..=32).contains(&grants.len()), "invalid batch");
                 for grant in grants {
                     self.reserve("claim", grant, now)?;
+                    self.parallel_age.remove(nonempty(grant, "id")?.as_str());
+                }
+                for (other, _) in self.eligible() {
+                    *self.parallel_age.entry(other).or_default() += 1;
                 }
             }
             "release-set" | "release-record" => {
@@ -630,7 +636,13 @@ impl State {
                     return Ok(());
                 }
             }
-            "claim" => self.reserve(op, v, now)?,
+            "claim" => {
+                self.reserve(op, v, now)?;
+                self.parallel_age.remove(nonempty(v, "id")?.as_str());
+                for (other, _) in self.eligible() {
+                    *self.parallel_age.entry(other).or_default() += 1;
+                }
+            }
             "takeover" if self.has_claims() => self.reserve(op, v, now)?,
             "_proof" => self.record_proof(v)?,
             "_report" => self.accept_report(v)?,
@@ -719,6 +731,7 @@ impl State {
                     *self.age.entry(candidate).or_default() += 1;
                 }
                 self.age.remove(&id);
+                self.parallel_age.remove(&id);
                 if v.get("worker").is_some() {
                     self.worker = Some(nonempty(v, "worker")?);
                 }

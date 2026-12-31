@@ -310,7 +310,9 @@ impl State {
                 break;
             }
             // One round per new wave. Resuming an active task alone costs no turn.
-            if forecast.policy == "adaptive" && ids.len() > usize::from(forecast.active.is_some()) {
+            if (forecast.policy == "adaptive" || args["profile"] == "portable")
+                && ids.len() > usize::from(forecast.active.is_some())
+            {
                 for (candidate, _) in forecast.eligible() {
                     *forecast.age.entry(candidate).or_default() += 1;
                 }
