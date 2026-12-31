@@ -215,16 +215,17 @@ mod tests {
             }
             socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"status\":1}").unwrap();
             drop(socket);
-            let (_socket, _) = listener.accept().unwrap();
-            std::thread::sleep(Duration::from_millis(250));
+            listener
         });
         let result = request(&address, "{}", &|| true, Duration::from_secs(3));
 
         assert!(matches!(result, Ok(Response::Accepted)));
+        // Keep the port open without responding. A slow curl startup can
+        // exhaust the timeout before connecting, so never await a second accept.
+        let _silent_listener = worker.join().unwrap();
         assert!(matches!(
             request(&address, "{}", &|| true, Duration::from_millis(80)),
             Ok(Response::Retry)
         ));
-        worker.join().unwrap();
     }
 }
