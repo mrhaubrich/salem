@@ -59,7 +59,7 @@ def prepare(case):
         mutate('verify', id=selected, evidence='fixture review')
 
 
-for case in cases:
+for case in cases + [c | {'keep_inode': True} for c in cases if c['id'].startswith('deleted_provider')]:
     key, before, after, expected = (case[k] for k in ('id','before','after','expected'))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -74,6 +74,10 @@ for case in cases:
         else:
             if key.startswith('move_exact'):
                 (root/'src/auth.rs').rename(root/'src/login.rs')
+            if case.get('keep_inode'):
+                # Guarantee that one duplicate retains the original inode.
+                (root/'legacy').mkdir(exist_ok=True)
+                (root/'auth.py').rename(root/'legacy/auth.py')
             for path in before['files'].keys() - after['files'].keys():
                 (root/path).unlink(missing_ok=True)
             write(after['files'])

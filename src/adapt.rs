@@ -558,6 +558,13 @@ impl State {
                             .describe(path, k, old)
                     })
                     .collect();
+                // A deleted file inode can be reused by one of several copies.
+                // Declaration ambiguity must still require owner review.
+                let destination = destination.filter(|_| {
+                    !relocations
+                        .iter()
+                        .any(|r| r["match"] == "ambiguous" || r["match"] == "incomplete")
+                });
                 let definite_loss = class == "deleted"
                     && destination.is_none()
                     && relocations.iter().all(|r| r["match"] == "missing");
