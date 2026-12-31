@@ -34,7 +34,12 @@ impl State {
                 skipped[id] = json!(self.status[id]);
                 continue;
             }
-            let class = self.classify(id, args, false);
+            let knowledge = if let Some(k) = args.get("knowledge") {
+                self.knowledge(&json!({"id":id,"knowledge":k}))?
+            } else {
+                Value::Null
+            };
+            let class = self.classify(id, args, &knowledge, false);
             if args.get("class").is_some_and(|k| *k != class["class"]) {
                 continue;
             }
@@ -63,6 +68,9 @@ impl State {
                 }
             }
             rows[id] = json!({"classification":class,"pipeline":pipeline,"roles":selected});
+            if !knowledge.is_null() {
+                rows[id]["knowledge"] = knowledge;
+            }
             if task != json!(t) {
                 upserts.push(task);
             }

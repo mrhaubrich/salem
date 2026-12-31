@@ -17,6 +17,7 @@ fn tools() -> Vec<Value> {
         ("release-record","Checkpoint a release or record a reviewed external outcome",vec!["revision","id","action","evidence"]),
         ("claim","Reserve a disjoint ready task for one worker",vec!["revision","id","worker","lease_seconds"]),
         ("capabilities","Show host and required platform evidence",vec![]),
+        ("knowledge","Negotiate optional task-scoped knowledge through the host",vec!["id"]),
         ("recalculate","Dry-run role pipelines and preview portable task changes",vec![]),
         ("optimize","Preview parallelism and review proposed dependencies",vec![]),
         ("migration-status","Check journal migration",vec![]),
@@ -74,7 +75,7 @@ fn tools() -> Vec<Value> {
         }
         if matches!(name,"checkpoint"|"complete"){props["durable"]=json!({"type":"boolean"});}
         if name=="artifacts"{for key in ["id","source"]{props[key]=json!({"type":"string"});}props["revision"]=json!({"type":"integer","minimum":1});props["authorized"]=json!({"type":"boolean"});props["metadata"]=json!({"type":"object"});}
-        if name=="handoff"{props["version"]=json!({"type":"integer","minimum":1});for key in ["input","output"]{props[key]=json!({"type":"object"});}props["worker"]=json!({"type":"string"});props["delegation"]=json!({"type":"boolean"});}
+        if name=="handoff"{props["measurements"]=json!({"type":"object"});props["version"]=json!({"type":"integer","minimum":1});for key in ["input","output"]{props[key]=json!({"type":"object"});}props["worker"]=json!({"type":"string"});props["delegation"]=json!({"type":"boolean"});}
         if matches!(name,"advise"|"preflight"|"recalculate") {
             for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
                 props[field]=json!({"type":"object"});
@@ -82,6 +83,7 @@ fn tools() -> Vec<Value> {
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
         }
+        if matches!(name,"knowledge"|"preflight"|"recalculate"){props["knowledge"]=json!({"type":"object"});}
         if name=="recalculate"{
             for k in ["task","role"]{props.as_object_mut().unwrap().remove(k);}
             for k in ["phase","class"]{props[k]=json!({"type":"string"});}
@@ -348,6 +350,7 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
             if control.check().is_err() {
                 return error(id, -32800, "request cancelled");
             }
+            crate::telemetry::record(op, args, res.as_ref().ok(), "mcp");
             let failed = res.is_err();
             let text = match res {
                 Ok(mut v) => {

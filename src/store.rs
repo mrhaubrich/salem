@@ -214,6 +214,20 @@ pub(crate) fn run_controlled(
         args.is_object() || args.is_null(),
         "expected object arguments"
     );
+    // Measurements are transport-only. Never write them to receipts or journals.
+    let mut input_without_metrics = Cow::Borrowed(args);
+    if op == "handoff" && args.get("measurements").is_some() {
+        ensure!(
+            crate::telemetry::valid_measurements(&args["measurements"]),
+            "invalid handoff measurement fields"
+        );
+        input_without_metrics
+            .to_mut()
+            .as_object_mut()
+            .unwrap()
+            .remove("measurements");
+    }
+    let args = input_without_metrics.as_ref();
     if op == "combine" {
         return crate::combine::combine(args);
     }
@@ -255,6 +269,7 @@ pub(crate) fn run_controlled(
                 | "migration-preview"
                 | "capabilities"
                 | "proof-export"
+                | "knowledge"
                 | "recalculate"
                 | "optimize"
                 | "impact"
@@ -395,6 +410,7 @@ pub(crate) fn run_controlled(
             "roadmap" => return state.roadmap(base, args),
             "capabilities" => return Ok(state.capabilities()),
             "proof-export" => return state.proof(base, args, op),
+            "knowledge" => return state.knowledge(args),
             "recalculate" => return state.recalculate(base, args),
             "optimize" => return state.optimize(args),
             _ => {}

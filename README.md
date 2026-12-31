@@ -12,6 +12,8 @@ Salem helps coding agents plan tasks, track dependencies, and pick up where they
 
 See the [operator guide](GUIDE.md) for client setup, scheduling, revisions, trusted checks and cross-machine handoff.
 
+Development candidate 0.11 adds [optional knowledge providers](GUIDE.md#optional-knowledge-providers-in-011) and [opt-in telemetry](TELEMETRY.md). Telemetry is disabled by default. Neither agents nor upgrades enable it.
+
 Salem 0.10.0 includes [intent preservation](GUIDE.md#intent-preservation-in-090) and source-bound checkpoints. The installation examples below target the published release.
 
 See [the changelog](CHANGELOG.md) for the 0.10.0 release notes and migration details.

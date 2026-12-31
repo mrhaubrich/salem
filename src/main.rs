@@ -12,6 +12,7 @@ mod model;
 mod routing;
 mod store;
 mod strict;
+mod telemetry;
 mod workflow;
 
 use anyhow::Result;
@@ -43,8 +44,9 @@ fn main() -> Result<()> {
         op = format!("migration-{sub}");
     }
     match op.as_str(){
+        "telemetry"=>telemetry::command(&std::env::args().nth(2).unwrap_or_default())?,
         "--version"|"-V"=>println!("salem {}",env!("CARGO_PKG_VERSION")),
-        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: telemetry enable|disable|status|inspect | knowledge | recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
             println!("{}",install::skill(std::path::Path::new(&path),op=="remove-skill")?);
@@ -55,7 +57,12 @@ fn main() -> Result<()> {
             println!("{}",client::configure(&args[0],&args[1],std::path::Path::new(&args[2]))?);
         }
         "hook"=>println!("{}",hooks::hook(&crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?)?),
-        "advise"=>println!("{}",routing::advise(&crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?)?),
+        "advise"=>{
+            let args=crate::strict::parse(std::io::read_to_string(std::io::stdin())?.as_bytes())?;
+            let result=routing::advise(&args);
+            telemetry::record("advise",&args,result.as_ref().ok(),"cli");
+            println!("{}",result?);
+        },
         "mcp"=>mcp::serve()?,
         _=>{
             let flag=std::env::args().nth(if migration{3}else{2});
@@ -75,6 +82,7 @@ fn main() -> Result<()> {
                 };
                 store::run(&op,&args).map(|reply|model::present(&op,reply,compact))
             };
+            telemetry::record(&op,&args,result.as_ref().ok(),"cli");
             if std::env::var("SALEM_USAGE").as_deref()==Ok("1"){
                 let text=match &result{Ok(v)=>v.to_string(),Err(e)=>e.to_string()};
                 let v=result.as_ref().ok();

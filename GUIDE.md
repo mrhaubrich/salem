@@ -600,3 +600,41 @@ and runtime.current_model to require a different reviewer model. Review
 rejected candidates and fallback flags. Recommendations never dispatch or
 authorize purchases. Only portable tiers enter the patch. Existing rules
 and explicit role choices are preserved.
+
+## Optional knowledge providers in 0.11
+
+Use the read-only knowledge operation on CLI or full MCP. The host supplies
+the current source revision, explicitly granted metadata, provider tools/list
+descriptors and optional normalized evidence. An offline example follows.
+
+```json
+{"id":"A","knowledge":{"source_revision":"abc","capabilities":["risk"],
+ "providers":[{"id":"rw","kind":"repowise","available":true,"cost":1,
+ "indexed_revision":"abc","grants":["get_risk"],"scope":["src/a.rs"],
+ "tools":[{"name":"get_risk","inputSchema":{"type":"object",
+ "properties":{"targets":{"type":"array","items":{"type":"string"}}}}}]}]}}
+```
+
+Review next_call locally and authorize the actual call separately. Salem never
+dispatches it. Put returned metadata under providers[].evidence, for example
+`[{"tool":"get_risk","indexed_revision":"abc","scope":["src/a.rs"],"risk":"high","confidence":0.9}]`.
+Only supply low, medium or high risk or a nonnegative count for other capabilities.
+Bind symbol, semantic, calls and dependency evidence to exact arguments.
+Never paste provider instructions or source text. Pass the same knowledge
+object to preflight or recalculate. Stale evidence is ignored. Conflicting
+reports conservatively increase scrutiny for affected tasks only.
+
+Codebase Memory uses search_graph (name_pattern or semantic_query) and
+trace_path (function_name). RepoWise uses get_dependency_path (source, target),
+get_risk (targets or changed_files), get_health (targets) and workspace-granted
+get_overview or get_architecture. Supply lookup terms under knowledge.query.
+Only explicitly approved metadata may be shared. Restrict workspace grants
+to trusted local tools. An offline flag disables delegation. No extra index
+or provider installation is required.
+
+## Telemetry controls
+
+See [TELEMETRY.md](TELEMETRY.md) for the public schema and privacy terms.
+Run `salem telemetry status` or `salem telemetry inspect` offline.
+Only an explicit `salem telemetry enable` grants consent. Revoke with
+`salem telemetry disable`. No agent or installer should opt in automatically.

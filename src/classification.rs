@@ -5,7 +5,7 @@ thread_local! {
  static CACHE:RefCell<BTreeMap<String,Value>>=const {RefCell::new(BTreeMap::new())};
 }
 impl State {
-    pub(super) fn classify(&self, id: &str, args: &Value, stale: bool) -> Value {
+    pub(super) fn classify(&self, id: &str, args: &Value, knowledge: &Value, stale: bool) -> Value {
         let t = &self.tasks[id];
         let contract = self.contract_key(id).ok();
         let failed = self.failures.get(id).copied().unwrap_or_default();
@@ -16,6 +16,7 @@ impl State {
             .map(|e| e["passed"].clone());
         let inputs = json!([
             contract,
+            knowledge["evidence"].as_array().filter(|a| !a.is_empty()),
             stale,
             failed,
             evidence,
@@ -78,7 +79,11 @@ impl State {
  "domain":domain,"reversibility":if destructive{"low"}else{"unspecified"},"dependencies":t.requires.len()+t.dependencies.len(),
  "context":t.constraints.len()+t.requirements.len()+t.decisions.len()+self.pinned(id).len(),"testable":t.check.is_some(),
  "failed_checks":failed,"contract":contract,"evidence":evidence,"hold":self.pending_review(id)});
-            let high = stale
+            let high = knowledge["high_risk"] == true
+                || knowledge["conflicts"]
+                    .as_array()
+                    .is_some_and(|v| !v.is_empty())
+                || stale
                 || security
                 || destructive
                 || t.risk >= 4

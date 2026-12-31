@@ -23,6 +23,8 @@ mod intentions;
 
 #[path = "classification.rs"]
 mod classification;
+#[path = "knowledge.rs"]
+mod knowledge;
 #[path = "merge.rs"]
 mod merge;
 #[path = "offline.rs"]

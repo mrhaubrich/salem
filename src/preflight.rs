@@ -69,9 +69,13 @@ impl State {
         if !self.intentions.history.is_empty() {
             result["fidelity"] = self.fidelity(base, &id);
         }
+        if args.get("knowledge").is_some() {
+            result["knowledge"] = self.knowledge(args)?;
+        }
         let class = self.classify(
             &id,
             args,
+            &result["knowledge"],
             stale["stale"]
                 .as_array()
                 .is_some_and(|a| a.contains(&args["id"])),
@@ -86,7 +90,7 @@ impl State {
         result["classification"] = class.clone();
         let mut request = args.clone();
         let fields = request.as_object_mut().context("expected request")?;
-        for k in ["known", "plan_id", "id", "revision"] {
+        for k in ["knowledge", "known", "plan_id", "id", "revision"] {
             fields.remove(k);
         }
         request["task"] = self.context(&id)?;
