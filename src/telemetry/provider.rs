@@ -83,6 +83,10 @@ fn request(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        // Winsock and Schannel need the system directory even in an otherwise
+        // clean process. Never inherit proxy or curl configuration variables.
+        cmd.env("SystemRoot", r"C:\Windows")
+            .env("WINDIR", r"C:\Windows");
         cmd.creation_flags(0x08000000);
     }
     let mut child = cmd
@@ -110,6 +114,12 @@ fn request(
                     .context("stdout")?
                     .take(16384)
                     .read_to_string(&mut data)?;
+                #[cfg(test)]
+                eprintln!(
+                    "loopback process exit {:?}, response bytes {}",
+                    status.code(),
+                    data.len()
+                );
                 return Ok(parse(&data, status.success()));
             }
             std::thread::sleep(Duration::from_millis(40));
@@ -121,7 +131,12 @@ fn request(
 }
 
 fn parse(data: &str, success: bool) -> Response {
-    let Some((head, body)) = data.split_once("\r\n\r\n") else {
+    // Windows console runtimes can expand CRLF again on stdout.
+    let normalized = data.replace("\r\r\n", "\r\n");
+    let Some((head, body)) = normalized
+        .split_once("\r\n\r\n")
+        .or_else(|| normalized.split_once("\n\n"))
+    else {
         return Response::Retry;
     };
     let code = head
@@ -151,6 +166,10 @@ mod tests {
     use super::*;
     #[test]
     fn strict_response() {
+        assert!(matches!(
+            parse("HTTP/1.1 200 OK\r\r\n\r\r\n{\"status\":1}", true),
+            Response::Accepted
+        ));
         assert!(matches!(
             parse("HTTP/2 200\r\n\r\n{\"status\":1}", true),
             Response::Accepted
