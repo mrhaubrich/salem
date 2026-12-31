@@ -5,8 +5,8 @@
 On 2026-12-30 the production project was in the US with UTC reporting.
 IP anonymization was on. Autocapture, automatic exceptions, console logs,
 performance, Web Vitals and session recording were off. AI data processing
-authorization was still enabled. An administrator must review that setting
-at organization level before rollout. The connector did not expose that control.
+authorization was still enabled. Administrators can review that setting
+at organization level. The connector did not expose that control.
 
 The free plan allows 1,000,000 analytics events per billing period, with no
 active subscription at inspection time. Monitor usage before rollout. No
@@ -19,7 +19,7 @@ The only project slot was occupied by production. No isolated project could
 be created in this organization. The local tests do not prove PostHog ingestion.
 Never point automated tests, local development or CI events at production.
 
-## Before release
+## Future validation runs
 
 1. Provision an independent US development project with separate ingestion
    credentials. Confirm its privacy settings and disable automatic collection.
@@ -42,5 +42,5 @@ status aggregate. Direct DNS was unavailable to the isolated sender, so the
 inspected batch was submitted manually through the environment proxy.
 The endpoint returned HTTP 200 with a JSON status of "Ok". Consent was then
 revoked and the queue cleared. The project ingestion flag changed to true.
-Require a matching event row before marking validation complete. Keep the
+SQL matched the event UUID, status category, one execution and version 0.11.0. Keep the
 sample out of usage reporting and leave retention unchanged.

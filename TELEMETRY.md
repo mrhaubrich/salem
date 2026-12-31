@@ -98,7 +98,7 @@ Eligible commands trigger a short-lived uploader when the oldest bucket is
 15 minutes old or 32 buckets are queued. Batches carry at most 32 events.
 There is no daemon or shutdown dependency. The installed system curl must
 support HTTPS. Redirects are disabled. Connect and request limits are two
-and five seconds. Only successful responses with status 1 acknowledge a batch.
+and five seconds. Only successful responses with JSON status 1 or `"Ok"` acknowledge a batch.
 A frozen batch survives crashes and retries with unchanged UUIDs. Delivery
 is best effort. Retry delays start at 60 seconds, double and add up to
 30 seconds jitter. There are at most five attempts. Rate limiting waits

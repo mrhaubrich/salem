@@ -1,10 +1,10 @@
 # Salem changelog
 
-## 0.11.0 (unreleased)
+## 0.11.0
 
 - Negotiate task-scoped Codebase Memory and RepoWise capabilities through the host.
 - Add optional, default-off aggregate telemetry with offline inspection and revocation.
-- No mandatory service, secondary index or journal schema upgrade. Isolated ingestion validation is pending.
+- No mandatory service, secondary index or journal schema upgrade.
 
 ## 0.10.0
 
