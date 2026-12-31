@@ -1,3 +1,7 @@
+#[path = "packets.rs"]
+mod packets;
+#[path = "rotation.rs"]
+mod rotation;
 use super::{check::scoped, State};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -319,6 +323,19 @@ impl State {
             }
             data["excerpts"] = json!(selected);
         }
+        if args.get("role").is_some() {
+            data = self.packet(base, args, data)?;
+            rotation::rotate(base, args, &mut data)?;
+        } else {
+            ensure!(
+                args.get("reuse").is_none() && args.get("retained").is_none(),
+                "reuse requires role"
+            );
+        }
+        let mandatory_base = (args.get("session").is_some()
+            && args["known"].is_string()
+            && data.get("excerpts").is_some())
+        .then(|| data.clone());
         let mut data = response(data, args)?;
         let bytes = args
             .get("budget_bytes")
@@ -334,10 +351,27 @@ impl State {
                 let size = |s: &str| json!({"budget_bytes":s.len(),"budget_tokens":tokens(s)});
                 let mut recovery = json!({"error":"context_overflow","id":id,"revision":self.revision,
                     "required":size(&encoded),"action":"increase_budget_or_split_task"});
+                if args.get("role").is_some() {
+                    recovery["mandatory"] = size(&encoded);
+                    recovery["protected"] = json!([
+                        "objective",
+                        "acceptance",
+                        "constraints",
+                        "ancestors",
+                        "registry",
+                        "intent",
+                        "last_check",
+                        "requirements",
+                        "decisions",
+                        "prerequisites",
+                        "dependencies",
+                        "evidence"
+                    ]);
+                }
                 if let Some(delta) = data.get_mut("delta") {
                     // A split of a valid delta uses the same retained base.
                     let excerpts = delta["excerpts"].take();
-                    data = self.contract(id)?;
+                    data = mandatory_base.context("missing delta base")?;
                     data["excerpts"] = excerpts;
                 }
                 if let Some(excerpts) = data.as_object_mut().unwrap().remove("excerpts") {

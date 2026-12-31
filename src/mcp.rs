@@ -126,6 +126,9 @@ fn tools() -> Vec<Value> {
         if matches!(name,"intent"|"reconcile"|"checkpoint"|"block"|"next"|"complete"){props["worker"]=json!({"type":"string"});}
         if !matches!(name,"preview"|"sync-apply") && required.contains(&"revision") { props["operation_id"]=json!({"type":"string"}); }
         if name=="context" {
+            props["role"]=json!({"type":"string","description":"Salem handoff role for an intent-aware packet"});
+            props["reuse"]=json!({"type":"object","required":["access","provider","index"],"additionalProperties":false,"properties":{"access":{"type":"string"},"provider":{"type":"string"},"index":{"type":"string"}}});
+            props["retained"]=json!({"type":"array","maxItems":64,"items":{"type":"string"}});
             props["symbols"]=json!({"type":"array","items":{"type":"string"}});
             props["session"]=json!({"type":"string","minLength":1,"maxLength":128});
             props["known"]=json!({"type":"string"});

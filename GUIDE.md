@@ -638,3 +638,47 @@ See [TELEMETRY.md](TELEMETRY.md) for the public schema and privacy terms.
 Run `salem telemetry status` or `salem telemetry inspect` offline.
 Only an explicit `salem telemetry enable` grants consent. Revoke with
 `salem telemetry disable`. No agent or installer should opt in automatically.
+
+## Role context in 0.12.0
+
+Use the full MCP tool `context` or send the same JSON to the CLI. Omit
+`role` to keep the 0.11 response. The everyday profile stays small.
+
+```sh
+echo '{"id":"A","role":"review","budget_tokens":2000}' | salem context --json
+```
+
+Choose research, planning, architecture, implementation, test_design,
+test_implementation, verification, review, debugging, replanning or documentation.
+Use output_field when preparing a handoff. Check intent, inherited constraints,
+registry decisions, prerequisites, evidence and any review holds. Working memory
+contains the current step and relevant role outputs. Stale handoffs are named
+separately. A packet does not grant execution or replace preflight and verification.
+On a cold start omit known and retained. Salem rebuilds from the local journal
+and checks recorded handoffs against source, task contract and delivery state.
+
+Start without symbols. Ask for specific declarations from task files as needed.
+On context_overflow inspect protected, mandatory and required, then split by
+the suggested symbol groups or increase the budget. Byte and o200k counts cover
+serialized Salem responses only. Never discard a decision to satisfy a limit.
+
+### Reusing excerpts
+
+```json
+{"id":"A","role":"implementation","symbols":["parse"],"session":"run-7","reuse":{"access":"grant-3","provider":"local","index":"generation-2"}}
+```
+
+The host can cache code by receipt and send up to 64 receipts as a retained
+array on subsequent role requests. Only send receipts for code still available
+to the recipient. Restore omitted code by receipt, keeping the returned line
+and file. If a lookup fails, retry without retained or known. Evict old entries
+and start a new session when rotating context. Use known only for a packet
+actually held by the recipient. A matching base can return just an excerpt delta.
+
+Use opaque nonsecret labels. The host enforces access and must rotate access
+when permissions change. The workspace, plan, project, session, access, provider
+and index isolate receipts. Salem resolves each symbol in the requested task
+before matching file, symbol and content. Only changed declarations need new
+code. Receipts are disposable and do not enter the journal or telemetry.
+Small excerpts can cost more with receipts. Compare full and retained payloads
+with `python3 tests/rotation.py` before adopting reuse for a workload.

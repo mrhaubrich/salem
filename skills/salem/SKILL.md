@@ -154,3 +154,9 @@ only scoped, normalized evidence. Continue locally if unavailable.
 Telemetry is off by default. Never opt in for a user or solicit consent.
 Do not put credentials, paths, content or IDs in handoff measurements.
 Use only observed numeric counters and bounded tiers. Omit unknowns.
+
+For Salem 0.12+, use full MCP context or CLI context with id, handoff role and
+budget_tokens. Load symbols progressively. Recover cold without known or retained.
+Check stale_handoffs and preflight before acting. Keep protected requirements
+intact on overflow. Only reuse receipts for excerpts held by the authorized
+recipient in the same session, access, provider and index. Retry in full on a miss.

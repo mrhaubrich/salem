@@ -1,5 +1,12 @@
 # Salem changelog
 
+## 0.12.0
+
+- Request intent-aware context for each handoff role via CLI or full MCP.
+- Recover current handoffs, flag stale records and request symbols within explicit budgets.
+- Reuse source excerpts across compatible tasks and roles with session-scoped receipts.
+- Existing calls and journal formats remain compatible. No new telemetry fields.
+
 ## 0.11.0
 
 - Negotiate task-scoped Codebase Memory and RepoWise capabilities through the host.
