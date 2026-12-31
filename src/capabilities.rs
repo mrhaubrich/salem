@@ -71,6 +71,16 @@ impl Task {
             .any(|d| d.id == id && matches!(d.kind.as_str(), "integration" | "verification"))
     }
     pub(super) fn prepare(&mut self) -> Result<()> {
+        let mut symbols = BTreeSet::new();
+        for s in self.read_symbols.iter().chain(&self.write_symbols) {
+            ensure!(
+                !s.is_empty()
+                    && s.trim() == s
+                    && !s.chars().any(char::is_control)
+                    && symbols.insert(s),
+                "invalid or ambiguous symbol access"
+            );
+        }
         for p in self.execution.iter().chain(&self.verification) {
             p.names()?;
         }
@@ -95,11 +105,23 @@ impl Task {
             ensure!(
                 matches!(
                     d.kind.as_str(),
-                    "hard" | "verification" | "integration" | "soft" | "conditional"
+                    "hard"
+                        | "verification"
+                        | "integration"
+                        | "soft"
+                        | "conditional"
+                        | "blocking"
+                        | "related"
+                        | "discovered"
+                        | "duplicate"
+                        | "superseding"
+                        | "invalidating"
+                        | "conflicting"
+                        | "shared-context"
                 ) && (d.kind == "conditional") == d.when.is_some(),
                 "invalid dependency type or condition"
             );
-            if d.kind == "hard" || d.when == Some(true) {
+            if matches!(d.kind.as_str(), "hard" | "blocking") || d.when == Some(true) {
                 self.requires.push(d.id.clone())
             }
         }

@@ -20,6 +20,8 @@ mod fidelity;
 mod handoffs;
 #[path = "intentions.rs"]
 mod intentions;
+#[path = "relations.rs"]
+mod relations;
 
 #[path = "classification.rs"]
 mod classification;
@@ -68,6 +70,11 @@ pub struct Task {
     shared_resources: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     read_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    read_symbols: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    write_symbols: Vec<String>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     execution: Option<capabilities::Platforms>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -343,11 +350,7 @@ impl State {
     fn affected(&self, id: String) -> Result<BTreeSet<String>> {
         ensure!(self.tasks.contains_key(&id), "unknown task");
         let mut ids = BTreeSet::from([id]);
-        for name in self.order()? {
-            if self.tasks[&name].requires.iter().any(|r| ids.contains(r)) {
-                ids.insert(name);
-            }
-        }
+        self.propagate(&mut ids);
         Ok(ids)
     }
 
@@ -453,7 +456,7 @@ impl State {
             "simulate" if args.get("waves").is_some() => self.waves(args)?,
             "queue" => self.queue(args)?,
             "context" => self.context(&nonempty(args, "id")?)?,
-            "impact" => json!({"affected":self.affected(nonempty(args,"id")?)?}),
+            "impact" => self.impact_report(nonempty(args, "id")?)?,
             "simulate" => {
                 let order = self.order()?;
                 let ranking = self.rank_order(&order);

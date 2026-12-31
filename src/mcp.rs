@@ -104,7 +104,7 @@ fn tools() -> Vec<Value> {
         if matches!(name,"batch"|"simulate"){
             props["limit"]=json!({"type":"integer","minimum":1,"maximum":32});
             props["effort_budget"]=json!({"type":"integer","minimum":1});
-            props["profile"]=json!({"type":"string","enum":["default","shortest","critical"]});
+            props["profile"]=json!({"type":"string","enum":["default","shortest","critical","portable"]});
             if name=="simulate"{
                 props["waves"]=json!({"type":"integer","minimum":1,"maximum":100});
                 props["workers"]=json!({"type":"integer","minimum":1,"maximum":32});
@@ -156,7 +156,7 @@ fn tools() -> Vec<Value> {
             for field in ["risk","urgency","uncertainty"] { task[field]=json!({"type":"integer","minimum":0,"maximum":5}); }
             task["dependencies"]=json!({"type":"array","items":{"type":"object"}});
             for field in ["execution","verification","routing"]{task[field]=json!({"type":"object"});}
-            for field in ["forbid_imports","provides","uses","constraints","read_files","shared_resources","files","resources","milestones","requirements","decisions"] {
+            for field in ["forbid_imports","provides","uses","constraints","write_symbols","read_symbols","read_files","shared_resources","files","resources","milestones","requirements","decisions"] {
                 task[field]=json!({"type":"array","items":{"type":"string"}});
             }
         }

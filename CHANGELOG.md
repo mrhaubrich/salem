@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.16.0
+
+- Added typed links, transitive invalidation and explicit symbol conflicts across reservations and offline handoffs.
+- Added the portable batch profile and expired claim hints. Existing scheduling defaults remain unchanged. Upgrade all readers before using new task fields or dependency kinds.
+
 ## 0.15.0
 
 - Reserve role budgets per checkout, reconcile actual usage and recover interrupted reservations.

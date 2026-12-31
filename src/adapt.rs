@@ -649,24 +649,8 @@ impl State {
             }
             updates.insert(path.clone());
         }
-        if !impacted.is_empty() {
-            for id in self.order()? {
-                if self.tasks[&id]
-                    .requires
-                    .iter()
-                    .any(|dep| impacted.contains(dep))
-                {
-                    impacted.insert(id.clone());
-                }
-                if self.tasks[&id]
-                    .requires
-                    .iter()
-                    .any(|dep| invalidated.contains(dep))
-                {
-                    invalidated.insert(id);
-                }
-            }
-        }
+        self.propagate(&mut impacted);
+        self.propagate(&mut invalidated);
         let mut extra = json!({});
         if let Some(inventory) = siblings(base, &names) {
             let keys: BTreeSet<_> = inventory.keys().cloned().collect();
@@ -752,10 +736,8 @@ impl State {
             invalid.insert(id);
         }
         if !invalid.is_empty() {
+            self.propagate(&mut invalid);
             for id in self.order()? {
-                if self.tasks[&id].requires.iter().any(|k| invalid.contains(k)) {
-                    invalid.insert(id.clone());
-                }
                 if invalid.contains(&id) {
                     self.claims.remove(&id);
                     if self.status[&id] != "blocked" {

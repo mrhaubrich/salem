@@ -110,6 +110,7 @@ impl State {
                 )
                 .is_some()
                 || task.file_conflict(other).is_some()
+                || task.relation_conflict(other).is_some()
             {
                 conflicts.push(json!({"reason":"overlapping local work","with":key}));
             }

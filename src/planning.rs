@@ -96,6 +96,12 @@ impl State {
             let via: BTreeSet<_> = task
                 .requires
                 .iter()
+                .chain(
+                    task.dependencies
+                        .iter()
+                        .filter(|e| e.kind == "invalidating")
+                        .map(|e| &e.id),
+                )
                 .filter(|k| affected.contains(*k))
                 .collect();
             causes.insert(id,json!({"fields":fields,"via":via,
@@ -123,7 +129,20 @@ impl State {
     }
 
     pub(super) fn batch(&self, args: &Value) -> Result<Value> {
-        self.constrained_batch(args, 32, &BTreeSet::new())
+        let mut report = self.constrained_batch(args, 32, &BTreeSet::new())?;
+        if args["profile"] == "portable" {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            let expired: Vec<_> = self
+                .claims
+                .iter()
+                .filter(|(_, c)| c.until <= now)
+                .map(|(id, c)| json!({"id":id,"until":c.until,"next":"reconcile_before_takeover"}))
+                .collect();
+            report["expired_claims"] = json!(expired);
+        }
+        Ok(report)
     }
 
     fn constrained_batch(
@@ -154,6 +173,7 @@ impl State {
         ranking.retain(|r| matches(r["id"].as_str().unwrap()));
         match args.get("profile").map(Value::as_str) {
             None | Some(Some("default")) => {}
+            Some(Some("portable")) => self.portable_rank(&mut ranking),
             Some(Some("shortest")) => {
                 ranking.sort_by_key(|row| self.tasks[row["id"].as_str().unwrap()].effort)
             }
@@ -219,6 +239,11 @@ impl State {
                 Some(json!({"reason":"unavailable_resource","resource":key}))
             } else if u64::from(task.effort) > budget.saturating_sub(effort) {
                 Some(json!({"reason":"effort_budget"}))
+            } else if let Some(reason) = occupied
+                .iter()
+                .find_map(|(other, _)| task.relation_conflict(&self.tasks[*other]))
+            {
+                Some(reason)
             } else if let Some((path, owner)) = occupied.iter().find_map(|(other, _)| {
                 task.file_conflict(&self.tasks[*other])
                     .map(|path| (path, *other))

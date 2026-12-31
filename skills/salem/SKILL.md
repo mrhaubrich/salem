@@ -180,3 +180,10 @@ after interruptions and settle actual usage including failures. Report
 failure kind with stable evidence keys. Retrieve missing context, checkpoint
 loops and defer exhausted work. Require explicit host authorization before
 cost escalation. Keep all normal verification gates.
+
+### Portable scheduling (0.16+)
+Use impact before revising dependent tasks. Keep descriptive links separate
+from gates. Declare read_symbols and write_symbols alongside file scopes.
+For resource contention preview batch with profile portable. Reconcile
+expired_claims before takeover, preserve OS proof and review worktrees
+before manual merge. Never infer dispatch authority from a preview.

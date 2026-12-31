@@ -857,3 +857,56 @@ After three failures per task in a window further automatic attempts stop.
 Capability requires explicit cost approval (authorized=true via CLI) and
 a fresh reservation. Never treat a retry decision as permission to spend
 more, skip review or repeat an external effect without reconciliation.
+
+## Portable scheduling in 0.16.0
+
+Upgrade all readers before writing new task fields or dependency kinds.
+Existing plans keep the same default ranking. No new database is required.
+
+For example, a task consuming an API can include this fragment:
+
+```json
+{
+  "dependencies": [
+    {"id":"schema","kind":"blocking"},
+    {"id":"example","kind":"shared-context"},
+    {"id":"contract","kind":"invalidating"}
+  ],
+  "files":["client.rs"],
+  "read_files":["schema.rs"],
+  "read_symbols":["api.schema"],
+  "write_symbols":["client.load"]
+}
+```
+
+- Blocking works like hard. Scheduling cycles are rejected. Verification and integration retain their separate gates.
+- An invalidating dependency means changes to contract propagate to this task and its dependents without imposing execution order. Impact traversal tracks visited IDs so mutual invalidation terminates.
+- Related, discovered, duplicate, superseding and shared-context document relationships only. They never delete work, transfer proof or satisfy a gate.
+- Conflicting excludes simultaneous work in either direction. Declare each target once in dependencies. Use requires for a separate hard prerequisite.
+- Use exact, qualified symbol keys. Two readers can run together. A writer conflicts with readers or writers of the same key. Keep file scopes even for symbol work. Missing or unsafe scope prevents parallel reservation.
+
+Run `salem impact` with an id to see affected IDs, incoming and outgoing
+typed links and same_host_conflicts. The same-host report assumes local
+resources are shared. Actual reservations use the coordinator's machine
+information. Read-only inspection never changes the plan.
+
+```sh
+echo '{"profile":"portable"}' | salem batch
+echo '{"profile":"portable","waves":3,"unavailable_resources":["gpu"]}' | salem simulate
+```
+
+The portable profile weighs importance, remaining path effort, unlocks
+and accumulated wait against exclusive resource contention. Tasks waiting
+40 scheduling rounds receive priority. A batch previews up to four tasks
+by default across eligible phases. Execution platforms constrain where work
+runs. Native proof is still required at verification when configured.
+
+Inspect expired_claims before dispatch. Reconcile the old worker's files
+and checkpoints before explicit takeover with a fresh revision, worker,
+lease_seconds, id and note. Expiry alone never releases a scope. For Git
+isolation use isolate and review-work, retaining base and assignment revision.
+Reject stale grants and inspect the diff before manual merge. Offline peers
+use sync-export, sync-preview and explicit sync-apply with matching sources.
+Separate coordinators cannot enforce global reservations. Cross-project
+coordination remains P3 because offline copies need explicit reconciliation
+and a shared lock would change their operating model.

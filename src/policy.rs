@@ -172,10 +172,13 @@ impl State {
                 || self.registry_changed_for(&next, task)
                 || self.tasks.get(&id) != Some(task)
                 || inherited
-                || task.requires.iter().any(|k| changed.contains(k))
             {
                 changed.insert(id);
-            } else {
+            }
+        }
+        next.propagate(&mut changed);
+        for id in next.order()? {
+            if !changed.contains(&id) {
                 next.status.insert(id.clone(), self.status[&id].clone());
                 if let Some(p) = self.proofs.get(&id) {
                     next.proofs.insert(id.clone(), p.clone());

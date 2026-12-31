@@ -41,6 +41,7 @@ jobs:
       - run: python3 tests/telemetry.py
       - run: python3 tests/execution.py
       - run: python3 tests/guard.py
+      - run: python3 tests/relations.py
       - run: python3 tests/efficiency.py
       - run: python3 tests/usage.py
       - run: python3 tests/features.py
@@ -93,7 +94,7 @@ jobs:
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
-          base=refs/tags/v0.14.0
+          base=refs/tags/v0.15.0
           git archive "$base" | tar -x -C "$prior"
           cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
           python3 tests/package.py --build --previous "$prior/target/debug/salem"
@@ -151,6 +152,7 @@ jobs:
       - run: python tests/telemetry.py
       - run: python tests/execution.py
       - run: python tests/guard.py
+      - run: python tests/relations.py
       - run: python tests/efficiency.py
       - run: python tests/platforms.py
       - if: runner.os == 'macOS'
@@ -173,7 +175,7 @@ jobs:
     needs: [check, desktop]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM026 SRM027: publish v0.15.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM028 SRM029: publish v0.16.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -199,7 +201,7 @@ jobs:
           test "$INGEST_HOST" = "https://us.i.posthog.com"
           [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
           cargo build --locked
-          echo '{"plan_id":"roadmap","id":"v0.15.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+          echo '{"plan_id":"roadmap","id":"v0.16.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
       - name: Verify all four archives and collect release files
         run: |
           set -euo pipefail
@@ -223,6 +225,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.15.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.15.0" \
-            --notes "Local role budgets and progress guards via CLI and MCP. Hosts supply limits, settle actual usage and enforce retry decisions. Existing verification and opt-in telemetry settings are unchanged."
+          gh release create v0.16.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 0.16.0" \
+            --notes "Typed dependency and impact analysis, explicit symbol access and portable scheduling with expired lease hints. Upgrade all readers before writing new task fields or dependency kinds. Existing scheduling defaults and manual merges remain unchanged."
