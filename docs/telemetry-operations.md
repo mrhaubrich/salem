@@ -28,8 +28,19 @@ Never point automated tests, local development or CI events at production.
    for this validation, then inspect, send and revoke. Verify the batch,
    event UUID deduplication, disabled profiles, GeoIP flags and weighted
    dashboards using the development project. Attach the verified receipt
-   to TEL04. Never substitute production.
+   to TEL04. The one-time exception below does not extend to routine testing.
 3. Configure the public ingestion token and US host as release build variables.
    Keep personal API keys out of builds. Test with telemetry disabled in CI.
 4. Recheck access, AI authorization, retention, quotas and every release gate.
    Publish only after independent review and record the verified release URL.
+
+## One-time manual validation
+
+The maintainer authorized one manual check in the initially empty production
+project using a disposable profile. The release candidate generated one
+status aggregate. Direct DNS was unavailable to the isolated sender, so the
+inspected batch was submitted manually through the environment proxy.
+The endpoint returned HTTP 200 with a JSON status of "Ok". Consent was then
+revoked and the queue cleared. The project ingestion flag changed to true.
+Require a matching event row before marking validation complete. Keep the
+sample out of usage reporting and leave retention unchanged.

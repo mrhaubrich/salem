@@ -154,7 +154,9 @@ fn parse(data: &str, success: bool) -> Response {
             Response::Limited(delay)
         }
         Some(200..=299)
-            if success && crate::strict::parse(body.as_bytes()).is_ok_and(|x| x["status"] == 1) =>
+            if success
+                && crate::strict::parse(body.as_bytes())
+                    .is_ok_and(|x| x["status"] == 1 || x["status"] == "Ok") =>
         {
             Response::Accepted
         }
@@ -166,6 +168,10 @@ mod tests {
     use super::*;
     #[test]
     fn strict_response() {
+        assert!(matches!(
+            parse("HTTP/2 200\r\n\r\n{\"status\":\"Ok\"}", true),
+            Response::Accepted
+        ));
         assert!(matches!(
             parse("HTTP/1.1 200 OK\r\r\n\r\r\n{\"status\":1}", true),
             Response::Accepted
@@ -180,6 +186,8 @@ mod tests {
         ));
         for s in [
             "HTTP/2 302\r\n\r\n{\"status\":1}",
+            "HTTP/2 200\r\n\r\n{\"status\":\"Error\"}",
+            "HTTP/2 500\r\n\r\n{\"status\":\"Ok\"}",
             "HTTP/2 200\r\n\r\n{}",
             "HTTP/2 200\r\n\r\ninvalid",
         ] {
