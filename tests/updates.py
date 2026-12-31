@@ -170,7 +170,7 @@ def notification_dedup():
     # A real terminal is needed for startup notices. Windows has no stdlib PTY.
     if os.name != "posix":
         return
-    import errno
+    import select
     import pty
     with tempfile.TemporaryDirectory() as directory:
         profile = Profile(directory)
@@ -182,20 +182,17 @@ def notification_dedup():
                 process = subprocess.Popen([str(BINARY), "status"], cwd=profile.work,
                                            env=profile.env, stdout=subprocess.PIPE,
                                            stderr=slave, stdin=subprocess.DEVNULL)
-                os.close(slave)
-                slave = None
                 process.communicate(timeout=15)
                 assert process.returncode == 0
+                # Darwin can discard pending output on the last slave close.
+                # Keep this descriptor alive until the ordered marker arrives.
+                marker = b"__end_of_salem_notice__"
+                assert os.write(slave, marker) == len(marker)
                 output = bytearray()
-                while True:
-                    try:
-                        chunk = os.read(master, 4096)
-                    except OSError as error:
-                        if error.errno == errno.EIO:
-                            break
-                        raise
-                    if not chunk:
-                        break
+                while marker not in output:
+                    assert select.select([master], [], [], 5)[0], output
+                    chunk = os.read(master, 4096)
+                    assert chunk, output
                     output.extend(chunk)
                 return output.decode()
             finally:

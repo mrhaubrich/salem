@@ -964,3 +964,9 @@ reconcile an unfinished replacement. Preserve .salem-upgrade and the previous
 binary and checksum receipt. Keep a separate project backup. Existing plans
 are enriched through normal preflight and migration on use. Installation
 itself does not rewrite project files or synchronize other machines.
+
+Rollback restores only a stock skill that the installer upgraded from 0.16.
+New integrations without a prior copy stay installed. Existing MCP entries
+continue to reference the same executable path. Restart clients and check
+the terminal summary for skipped or customized integrations. Use the same
+agent setup options for upgrade and rollback.
