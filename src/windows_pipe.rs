@@ -158,32 +158,35 @@ pub fn secure_runtime_file(file: &File, directory: bool) -> io::Result<()> {
             1,
             &mut descriptor,
             null_mut(),
-        ) == 0 {
+        ) == 0
+        {
             return Err(last());
         }
         let mut present = 0;
         let mut defaulted = 0;
         let mut dacl = null_mut();
-        let result = if GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) == 0
-            || present == 0 || dacl.is_null()
-        {
-            Err(io::Error::other("invalid runtime access control"))
-        } else {
-            let code = SetSecurityInfo(
-                file.as_raw_handle(),
-                1,
-                0x8000_0004,
-                null_mut(),
-                null_mut(),
-                dacl,
-                null_mut(),
-            );
-            if code == 0 {
-                Ok(())
+        let result =
+            if GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) == 0
+                || present == 0
+                || dacl.is_null()
+            {
+                Err(io::Error::other("invalid runtime access control"))
             } else {
-                Err(io::Error::from_raw_os_error(code as i32))
-            }
-        };
+                let code = SetSecurityInfo(
+                    file.as_raw_handle(),
+                    1,
+                    0x8000_0004,
+                    null_mut(),
+                    null_mut(),
+                    dacl,
+                    null_mut(),
+                );
+                if code == 0 {
+                    Ok(())
+                } else {
+                    Err(io::Error::from_raw_os_error(code as i32))
+                }
+            };
         LocalFree(descriptor);
         result
     }

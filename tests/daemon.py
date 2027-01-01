@@ -189,7 +189,9 @@ with tempfile.TemporaryDirectory() as tmp:
                     "| ConvertTo-Json -Compress"
                 )
                 for path in (endpoint_file.parent, endpoint_file,
-                             endpoint_file.parent / "daemon.lock"):
+                             endpoint_file.parent / "daemon.lock",
+                             endpoint_file.parent / "daemon.log",
+                             endpoint_file.parent / "events.log"):
                     result = subprocess.check_output(
                         ["pwsh", "-NoProfile", "-Command", script], text=True,
                         env=env | {"SALEM_TEST_ACL_PATH": str(path)})
