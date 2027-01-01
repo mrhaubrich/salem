@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -65,6 +66,30 @@ with tempfile.TemporaryDirectory() as temp:
                               workspace=endpoint["workspace"], args={}))
             hello = receive(stream)
         assert hello["ok"], hello
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # Hosted runners provide sudo. Check isolation with an actual
+            # different UID without creating or modifying user accounts.
+            probe = """
+import errno, os, socket, sys
+assert os.geteuid() != int(sys.argv[1])
+try:
+    with open(sys.argv[2], "rb"):
+        pass
+except PermissionError:
+    pass
+else:
+    raise SystemExit("endpoint metadata is readable by another user")
+try:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect(sys.argv[3])
+except OSError as exc:
+    assert exc.errno in (errno.EACCES, errno.EPERM), exc
+else:
+    raise SystemExit("socket accepts another user")
+"""
+            subprocess.run(["sudo", "-n", "-u", "nobody", sys.executable, "-c", probe,
+                            str(os.geteuid()), str(endpoint_file), endpoint["socket"]],
+                           check=True, timeout=15)
     finally:
         call("daemon", "stop")
 
