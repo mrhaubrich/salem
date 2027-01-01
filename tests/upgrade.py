@@ -91,6 +91,9 @@ os.execv(sys.argv[1],sys.argv[1:])
                      cwd=project,text=True,capture_output=True)
     assert p.returncode!=0 and call(new,'status')==before
     assert {f.name:f.read_bytes() for f in events.iterdir()}==original
+    # A failed backup must not be promoted to the recovery point.
+    assert not (journal/'before-v5-default').exists()
+    assert list(journal.glob('.saving-default-*'))
     interrupted="""import os, pathlib, sys
 for suffix in ['.tmp','.0.tmp']:
     path=pathlib.Path('.salem/events')/('.'+str(os.getpid())+suffix)
@@ -100,6 +103,8 @@ os.execv(sys.argv[1],sys.argv[1:])
     out=subprocess.check_output([sys.executable,'-c',interrupted,new,'checkpoint'],
                                 input=payload,cwd=project,text=True)
     assert json.loads(out)['revision']==4
+    saved=journal/'before-v5-default'/'events'
+    assert {f.name:f.read_bytes() for f in saved.glob('*.json')}==original
     assert [f.read_bytes() for f in events.glob('*.tmp')]==[b'partial']*2
     # Model a kill after linking the final event but before scratch cleanup.
     (events/'.unlinked.tmp').hardlink_to(events/'00000004.json')
