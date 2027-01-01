@@ -58,19 +58,22 @@ pub fn ensure_shared() -> Result<File> {
     shared(&root)
 }
 
-/// Resolve the same workspace boundary as the store, including nested repositories.
-pub fn current_root() -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?;
-    Ok(cwd
-        .ancestors()
+/// Preserve the caller's path spelling for trust profiles and workspace selectors.
+pub fn resolve_root(cwd: &Path) -> PathBuf {
+    cwd.ancestors()
         .find(|p| {
             p.join(".salem").symlink_metadata().is_ok()
                 || [".git", ".hg", ".svn"]
                     .iter()
                     .any(|m| p.join(m).symlink_metadata().is_ok())
         })
-        .unwrap_or(&cwd)
-        .canonicalize()?)
+        .unwrap_or(cwd)
+        .to_owned()
+}
+
+/// Resolve the canonical workspace boundary for cross-process locks.
+pub fn current_root() -> Result<PathBuf> {
+    Ok(resolve_root(&std::env::current_dir()?).canonicalize()?)
 }
 
 pub fn exclusive() -> Result<File> {
