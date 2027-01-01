@@ -1,34 +1,33 @@
 # Salem 1.2.0 candidate readiness
 
-The optional daemon candidate is not a published release. Its project budget
-is set to `guided` in `.salem/runtime.json`. Embedded execution remains the
-default. See [daemon operations](daemon.md) for the supported runtime modes.
+The optional daemon is disabled by default. The project budget is `guided`.
+See [daemon operations](daemon.md) for local setup, update handoff and recovery.
 
-## Evidence
+## Verification
 
-The Linux development build passed formatting, Clippy, 19 Rust tests,
-the daemon integration suite and the available Python regression suite.
-Candidate [CI](https://github.com/mrhaubrich/salem/actions/runs/53173264737)
-passed Linux, Windows and macOS Intel/ARM jobs and the release artifact audit.
-The publish job was skipped. Native service registration is mocked on Unix
-and skipped on Windows in the automated tests.
+Linux development checks cover formatting, Clippy, Rust tests, CLI and MCP
+regressions, daemon lifecycle and concurrency, cancellation, journal replay,
+guard reservations, installer handoff and update staging. The installer handoff
+test uses disposable binaries and a disposable workspace.
 
-## Remaining release gates
+A Linux debug benchmark with 50 tasks measured 0.115 s startup, 0.120 s
+shutdown, and median warm batches of 20 status calls at 0.173 s embedded and
+0.170 s daemon. The daemon used 13,780 KiB resident memory after the workload.
+Its CPU counter did not change during the one-second idle sample. These are
+single-host observations, including client process startup. Cache hit rate and
+native Windows/macOS resource measurements are not established by this sample.
 
-- Independently review SRM045–SRM055 and reconcile the roadmap's affected
-  historical evidence. No manual acceptance has been recorded for these tasks.
-- Validate actual per-user service registration, removal and login behavior
-  on supported platforms. Windows ACLs depend on the user's profile.
-- Complete update staging, safe activation and rollback coordination with
-  active tasks, and installer cleanup of registered services.
-- Extend failure tests for interrupted migrations, lost replies and cancellation
-  at commit boundaries. Existing tests cover normal concurrency, restart,
-  stale endpoint recovery and host-sensitive operation rejection.
-- Extend diagnostics with redacted resource and storage health reporting and
-  exercise log rotation during runtime.
-- Establish and approve resource targets with repeated native measurements,
-  including concurrent workloads and maintenance. The Linux debug sample in
-  daemon.md is preliminary.
+## Release gates
 
-The release gate requires the Salem roadmap to report `ready`. Do not
-publish or mark tasks verified solely on the basis of passing CI.
+- Run the current candidate's native CI and artifact audit. Earlier runs do not
+  validate subsequent changes.
+- Review the current source and evidence independently for SRM045–SRM055.
+  Record reports and approvals in the matching Salem roadmap journal. Do not
+  treat a passing test or this document as manual approval.
+- Validate native service registration and removal on supported hosts.
+  Login behavior and platform resource limits require separate evidence.
+- Confirm telemetry rollout prerequisites and the roadmap's ready state before
+  publishing. Preserve project journals and keep SQLite caches out of Git.
+
+The release workflow requires the roadmap gate and the configured telemetry
+validation. No release is implied by a candidate branch or passing checks.

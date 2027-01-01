@@ -290,20 +290,21 @@ impl Ledger {
 }
 pub fn run(args: &Value, cli: bool) -> Result<Value> {
     let r = serde_json::from_value(args.clone())?;
-    std::fs::create_dir_all(".salem")?;
+    let _lease = crate::workspace_gate::ensure_shared()?;
+    let root = crate::workspace_gate::current_root()?.join(".salem");
     ensure!(
-        std::fs::symlink_metadata(".salem")?.is_dir(),
+        root.symlink_metadata()?.is_dir(),
         "unsafe coordinator directory"
     );
     for suffix in ["", "-journal", "-wal", "-shm"] {
-        match std::fs::symlink_metadata(format!(".salem/guard.sqlite{suffix}")) {
+        match std::fs::symlink_metadata(root.join(format!("guard.sqlite{suffix}"))) {
             Ok(m) => ensure!(m.is_file(), "unsafe coordinator file"),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
     }
     let mut db = Connection::open_with_flags(
-        ".salem/guard.sqlite",
+        root.join("guard.sqlite"),
         rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
     db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -331,4 +332,29 @@ pub fn run(args: &Value, cli: bool) -> Result<Value> {
     )?;
     tx.commit()?;
     Ok(out)
+}
+
+/// Count outstanding host reservations without changing the ledger.
+pub fn outstanding(root: &std::path::Path) -> Result<usize> {
+    let path = root.join("guard.sqlite");
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Ok(meta) => ensure!(meta.is_file(), "unsafe guard ledger"),
+        Err(e) => return Err(e.into()),
+    }
+    let db = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    let raw: String = db.query_row(
+        "SELECT coalesce((SELECT data FROM guard WHERE id=1),'null')",
+        [],
+        |r| r.get(0),
+    )?;
+    let ledger = serde_json::from_str::<Option<Ledger>>(&raw)?.unwrap_or_default();
+    Ok(ledger
+        .entries
+        .values()
+        .filter(|e| e.actual.is_none())
+        .count())
 }

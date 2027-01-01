@@ -54,6 +54,12 @@ jobs:
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
       - run: python3 tests/daemon.py
+      - run: python3 tests/daemon_recovery.py
+      - run: python3 tests/daemon_cancellation.py
+      - run: python3 tests/daemon_handoff_install.py
+      - run: python3 tests/daemon_install.py
+      - run: python3 tests/update_coordination.py
+      - run: python3 tests/daemon_benchmark.py
       - run: python3 tests/advanced.py
       - run: python3 tests/migration.py
       - run: python3 tests/planning.py
@@ -103,6 +109,8 @@ jobs:
           install -m 0755 target/release/salem dist/salem/salem
           cp README.md BENCHMARKS.md TELEMETRY.md GUIDE.md MONOREPO.md CHANGELOG.md LICENSE SECURITY.md dist/salem/
           cp -r skills examples dist/salem/
+          mkdir -p dist/salem/docs
+          cp docs/daemon.md docs/daemon-readiness.md dist/salem/docs/
           python3 tests/notices.py
           prior=$(mktemp -d)
           base=refs/tags/v1.0.0
@@ -153,6 +161,17 @@ jobs:
       - name: Test local daemon
         timeout-minutes: 5
         run: python tests/daemon.py
+      - run: python tests/daemon_recovery.py
+      - run: python tests/daemon_cancellation.py
+      - run: python tests/daemon_handoff_install.py
+      - run: python tests/daemon_install.py
+      - run: python tests/update_coordination.py
+      - run: python tests/daemon_benchmark.py
+      - name: Test native per-user daemon registration
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        env:
+          SALEM_TEST_NATIVE_SERVICES: '1'
+        run: python tests/native_daemon_services.py
       - run: python tests/acceptance.py
       - run: python tests/workflow_e2e.py
       - run: python tests/stable_rehearsal.py

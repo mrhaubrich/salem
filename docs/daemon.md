@@ -134,12 +134,37 @@ and journals before upgrades or moving a project. Keep all advising clients
 on compatible versions and use embedded mode when a separate process
 environment is unsuitable.
 
+## Update handoff
+
+Updates remain opt-in. Stage a locally supplied release through the Update
+Manager using trusted release metadata. From the project directory, request
+`salem daemon prepare-update activate`. Save the returned receipt and version.
+For rollback use `salem daemon prepare-update rollback VERSION` with the
+version of the installed backup. Preparation refuses active reservations and
+blocks workspace mutations, including embedded writers.
+
+Stop the daemon with `salem daemon stop`. Run the matching release installer
+with its stopped-writers option and set `SALEM_UPDATE_WORKSPACE` to the
+absolute canonical project directory and `SALEM_UPDATE_RECEIPT` to the receipt.
+The activation archive must match the staged manifest. The installer verifies
+the installed executable and its embedded status before removing the handoff.
+Use `salem daemon start` to restart explicitly after a successful install.
+Native startup registrations must be disabled before replacing their executable.
+
+If installation fails, the marker remains in place. Inspect the installed
+binary and installer recovery state before retrying. After confirming the
+installer has stopped, an abandoned handoff can be cancelled with
+`salem update-handoff cancel WORKSPACE RECEIPT`. If the daemon is still
+running, `salem daemon resume RECEIPT` cancels the handoff. Cancellation does
+not repair a failed installation. Keep the previous binary and project backup.
+A failed activation can be recovered with the installer rollback option and
+the same receipt when the backup matches the previous version. The receipt
+coordinates local processes and is not a security boundary
+against the same OS user.
+
 ## Local benchmark
 
-Run `python3 tests/daemon_benchmark.py` after a debug build. It compares
-20 sequential status calls in an empty disposable project, including client
-process startup. On the Linux development environment, one sample measured
-0.045 s embedded and 0.065 s daemon, 0.106 s startup, 0.034 s shutdown and
-9,360 KiB resident memory. The idle CPU sample recorded 0 ticks over one
-second. These are single-sample debug measurements. They do not establish
-production limits or measurements for other operating systems.
+Run `python3 tests/daemon_benchmark.py` after a debug build. The benchmark
+reports repeated equivalent workloads, startup and shutdown timings, and
+available OS resource counters. Results depend on the host and build mode.
+Run it on each supported platform before setting production targets.

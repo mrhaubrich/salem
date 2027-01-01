@@ -6,6 +6,7 @@ mod calibration;
 mod client;
 mod combine;
 mod daemon;
+mod daemon_diagnostics;
 mod daemon_service;
 mod gitops;
 mod guard;
@@ -21,8 +22,10 @@ mod routing;
 mod store;
 mod strict;
 mod telemetry;
+mod update_coordination;
 mod updates;
 mod workflow;
+mod workspace_gate;
 
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -52,6 +55,102 @@ fn main() -> Result<()> {
         if let Some(notice) = updates::notice() {
             eprintln!("{notice}")
         }
+    }
+    if op == "update-handoff" {
+        let args: Vec<_> = std::env::args().skip(2).collect();
+        anyhow::ensure!(
+            args.len() >= 3,
+            "update-handoff check|finish|cancel ROOT RECEIPT [TRANSITION VERSION FILE]"
+        );
+        let root = std::path::Path::new(&args[1]);
+        match args[0].as_str() {
+            "cancel" => workspace_gate::cancel(root, &args[2])?,
+            "check" | "finish" => {
+                anyhow::ensure!(args.len() >= 5, "transition and version required");
+                workspace_gate::check(root, &args[2], &args[3], &args[4])?;
+                if args[0] == "check" && args[3] == "activate" {
+                    anyhow::ensure!(args.len() == 6, "release archive required");
+                    let (_, manifest) = updates::verified_stage()?;
+                    anyhow::ensure!(
+                        manifest.version == args[4]
+                            && update_coordination::copy_hash(
+                                std::path::Path::new(&args[5]),
+                                None
+                            )? == manifest.blake3,
+                        "installer archive differs from staged release"
+                    );
+                }
+                if args[0] == "finish" {
+                    anyhow::ensure!(
+                        args.len() == 7,
+                        "installed and expected executable paths required"
+                    );
+                    let installed = std::path::Path::new(&args[5]);
+                    let expected = std::path::Path::new(&args[6]);
+                    anyhow::ensure!(
+                        update_coordination::copy_hash(installed, None)?
+                            == update_coordination::copy_hash(expected, None)?,
+                        "installed executable checksum mismatch"
+                    );
+                    let version = std::process::Command::new(installed)
+                        .arg("--version")
+                        .output()?;
+                    anyhow::ensure!(
+                        version.status.success()
+                            && String::from_utf8_lossy(&version.stdout).trim()
+                                == format!("salem {}", args[4]),
+                        "installed version mismatch"
+                    );
+                    // Probe a private copy outside the installation directory.
+                    // Older rollback targets do not implement installer-only commands.
+                    let mut random = [0u8; 32];
+                    getrandom::getrandom(&mut random)
+                        .map_err(|_| anyhow::anyhow!("randomness unavailable"))?;
+                    let probe = std::env::current_exe()?
+                        .parent()
+                        .ok_or_else(|| anyhow::anyhow!("missing probe directory"))?
+                        .join(format!(
+                            ".salem-probe-{}.exe",
+                            blake3::hash(&random).to_hex()
+                        ));
+                    let mut output = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&probe)?;
+                    let result = (|| -> anyhow::Result<()> {
+                        std::io::copy(&mut std::fs::File::open(installed)?, &mut output)?;
+                        output.set_permissions(std::fs::metadata(installed)?.permissions())?;
+                        drop(output);
+                        anyhow::ensure!(
+                            update_coordination::copy_hash(&probe, None)?
+                                == update_coordination::copy_hash(installed, None)?,
+                            "probe checksum mismatch"
+                        );
+                        let health = std::process::Command::new(&probe)
+                            .arg("status")
+                            .current_dir(root)
+                            .env("SALEM_RUNTIME_MODE", "embedded")
+                            .output()?;
+                        anyhow::ensure!(
+                            health.status.success(),
+                            "installed Salem health check failed"
+                        );
+                        Ok(())
+                    })();
+                    let _ = std::fs::remove_file(&probe);
+                    result?;
+                    workspace_gate::finish(root, &args[2], &args[3], &args[4])?;
+                }
+            }
+            _ => anyhow::bail!("invalid update handoff action"),
+        }
+        return Ok(());
+    }
+    if op == "check-daemon-services" {
+        let p = std::env::args_os()
+            .nth(2)
+            .ok_or_else(|| anyhow::anyhow!("absolute executable required"))?;
+        return daemon_service::check_installed(std::path::Path::new(&p));
     }
     #[cfg(unix)]
     if op == "check-writers" {

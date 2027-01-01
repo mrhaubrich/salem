@@ -175,27 +175,58 @@ installed_hash=
 if [ -f "$bin" ]; then installed_hash=$(hash_file "$bin"); fi
 finish_upgrade
 
+# An optional handoff binds this installation to a drained workspace.
+handoff=0
+if [ -n "${SALEM_UPDATE_WORKSPACE:-}${SALEM_UPDATE_RECEIPT:-}" ]; then
+  [ -n "${SALEM_UPDATE_WORKSPACE:-}" ] && [ -n "${SALEM_UPDATE_RECEIPT:-}" ] ||
+    fail 'Both update workspace and receipt are required'
+  require_stopped
+  [ -f "$bin" ] || fail 'An existing Salem installation is required for a handoff'
+  cp -p "$bin" "$stage/handoff"
+  handoff=1
+fi
+finish_handoff() {
+  if [ "$handoff" = 1 ]; then
+    "$stage/handoff" update-handoff finish "$SALEM_UPDATE_WORKSPACE" "$SALEM_UPDATE_RECEIPT" "$1" "$2" "$bin" "$3"
+  fi
+}
+
 if [ "$rollback" = 1 ]; then
   [ -f "$backup" ] || fail 'No previous Salem installation to restore'
   read_receipt "$receipt"
   [ "$(hash_file "$backup")" = "$prior" ] || fail 'Salem previous binary checksum mismatch'
+  if [ "$handoff" = 1 ]; then
+    target=$("$backup" --version)
+    case "$target" in 'salem '*) target=${target#salem } ;; *) fail 'Invalid backup version' ;; esac
+    "$stage/handoff" update-handoff check "$SALEM_UPDATE_WORKSPACE" "$SALEM_UPDATE_RECEIPT" rollback "$target"
+  fi
   if [ "$installed_hash" = "$prior" ]; then
+    if [ "$handoff" = 1 ]; then finish_handoff rollback "$target" "$backup"; fi
     printf 'Previous Salem binary already restored at %s\n' "$bin"
     exit 0
   fi
   [ "$installed_hash" = "$incoming" ] || fail 'Salem installed binary checksum mismatch'
   require_stopped
+  "$bin" check-daemon-services "$bin"
   "$bin" check-writers "$dest"
   cp -p "$backup" "$stage/salem"
   skill_command=rollback-skill
   setup_agents
   mv -f "$stage/salem" "$bin"
+  if [ "$handoff" = 1 ]; then finish_handoff rollback "$target" "$backup"; fi
   printf 'Restored previous Salem binary at %s\n' "$bin"
   exit 0
 fi
 
+if [ "$handoff" = 1 ]; then
+  archive=$(cd -P "$work" && pwd -P)/$name
+  "$stage/handoff" update-handoff check "$SALEM_UPDATE_WORKSPACE" "$SALEM_UPDATE_RECEIPT" activate "$version" "$archive"
+fi
 release_hash=$(hash_file "$work/salem")
-if [ -n "$installed_hash" ] && [ "$installed_hash" != "$release_hash" ]; then require_stopped; fi
+if [ -n "$installed_hash" ] && [ "$installed_hash" != "$release_hash" ]; then
+  require_stopped
+  "$work/salem" check-daemon-services "$bin"
+fi
 "$work/salem" check-writers "$dest"
 if [ "$installed_hash" != "$release_hash" ]; then
   cp -p "$work/salem" "$stage/salem"
@@ -208,6 +239,10 @@ if [ "$installed_hash" != "$release_hash" ]; then
   mv -f "$stage/salem" "$bin"
   installed_hash=$release_hash
   finish_upgrade
+fi
+if [ "$handoff" = 1 ]; then
+  release_file=$(cd -P "$work" && pwd -P)/salem
+  finish_handoff activate "$version" "$release_file"
 fi
 printf 'Installed Salem %s in %s\n' "$version" "$dest"
 case ":$PATH:" in *":$dest:"*) ;; *) printf 'Add %s to your PATH.\n' "$dest" ;; esac

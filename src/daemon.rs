@@ -12,6 +12,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+static TRANSITION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const PROTOCOL: u64 = 1;
 const MAX: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -100,6 +101,39 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
     }
     Ok(file)
 }
+// Only fixed event names are recorded. Request arguments and error messages
+// never enter the diagnostic log.
+fn log_event(directory: &Path, event: &str) -> Result<()> {
+    use std::io::Seek;
+    use std::sync::Mutex;
+    static LOG_LOCK: Mutex<()> = Mutex::new(());
+    ensure!(
+        matches!(event, "started" | "stopped" | "request_failed"),
+        "invalid log event"
+    );
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let path = directory.join("events.log");
+    let previous = directory.join("events.previous.log");
+    let file = open_private(&path, false)?;
+    if file.metadata()?.len() >= 64 * 1024 {
+        drop(file);
+        if previous.try_exists()? {
+            let _ = open_private(&previous, false)?;
+            fs::remove_file(&previous)?;
+        }
+        fs::rename(&path, &previous)?;
+    } else {
+        drop(file);
+    }
+    let mut file = open_private(&path, false)?;
+    file.seek(std::io::SeekFrom::End(0))?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    writeln!(file, "{{\"time\":{timestamp},\"event\":\"{event}\"}}")?;
+    Ok(())
+}
+
 fn environment_fingerprint() -> String {
     let mut h = blake3::Hasher::new();
     for key in [
@@ -334,6 +368,8 @@ fn serve(
     stop: Arc<AtomicBool>,
     started: Instant,
     active: Arc<AtomicUsize>,
+    gate: Arc<crate::update_coordination::Gate>,
+    update_lock: Arc<std::sync::Mutex<Option<File>>>,
 ) -> Result<()> {
     s.set_nodelay(true)?;
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -357,8 +393,72 @@ fn serve(
             }
             match op {
                 "_status" => Ok(
-                    json!({"available":true,"compatible":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"uptime_seconds":started.elapsed().as_secs(),"active_operations":active.load(Ordering::SeqCst).saturating_sub(1),"protocol":PROTOCOL,"maintenance":crate::maintenance::status()}),
+                    json!({"available":true,"compatible":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"uptime_seconds":started.elapsed().as_secs(),"active_operations":active.load(Ordering::SeqCst).saturating_sub(1),"protocol":PROTOCOL,"maintenance":crate::maintenance::status(),"resources":crate::daemon_diagnostics::resources(),"update_prepared":gate.ready()}),
                 ),
+                "_prepare_update" => {
+                    let _transition = TRANSITION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                    let transition = match req["transition"].as_str() {
+                        Some("activate") => crate::update_coordination::Transition::Activate,
+                        Some("rollback") => crate::update_coordination::Transition::Rollback,
+                        _ => bail!("invalid update transition"),
+                    };
+                    let target =
+                        if matches!(transition, crate::update_coordination::Transition::Activate) {
+                            crate::updates::verified_stage()?.1.version
+                        } else {
+                            req["version"]
+                                .as_str()
+                                .context("rollback requires a target version")?
+                                .to_owned()
+                        };
+                    let transition_name =
+                        if matches!(transition, crate::update_coordination::Transition::Activate) {
+                            "activate"
+                        } else {
+                            "rollback"
+                        };
+                    let mut held = update_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    ensure!(held.is_none(), "daemon is already prepared");
+                    let lease = crate::workspace_gate::exclusive()?;
+                    ensure!(
+                        gate.try_drain_idle(),
+                        "daemon is already prepared or has active operations"
+                    );
+                    let preparation = (|| -> Result<Value> {
+                        let tasks = crate::daemon_diagnostics::active_tasks()?;
+                        ensure!(tasks == 0, "active tasks prevent update");
+                        let permit = gate.permit(transition)?;
+                        let _ = permit.transition;
+                        let receipt = crate::workspace_gate::record(
+                            &crate::workspace_gate::current_root()?,
+                            transition_name,
+                            &target,
+                        )?;
+                        Ok(
+                            json!({"ready":true,"transition":transition_name,"version":target,"receipt":receipt}),
+                        )
+                    })();
+                    if preparation.is_err() {
+                        gate.cancel();
+                    } else {
+                        *held = Some(lease);
+                    }
+                    preparation
+                }
+                "_resume" => {
+                    let _transition = TRANSITION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut held = update_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    let receipt = req["receipt"].as_str().context("update receipt required")?;
+                    // The persistent marker continues to reject writers while the lease is released.
+                    *held = None;
+                    // Keep admission closed if cancellation fails.
+                    crate::workspace_gate::cancel(
+                        &crate::workspace_gate::current_root()?,
+                        receipt,
+                    )?;
+                    gate.cancel();
+                    Ok(json!({"resumed":true}))
+                }
                 "_stop" => {
                     stop.store(true, Ordering::SeqCst);
                     // Wake the blocking accept so shutdown can drain workers.
@@ -372,6 +472,7 @@ fn serve(
                         op != "claim" || req["args"].get("base").is_none(),
                         "Git assignments require embedded execution"
                     );
+                    let _admission = gate.enter()?;
                     let control = if req["controlled"] == true {
                         Some(remote_control(&s)?)
                     } else {
@@ -408,8 +509,11 @@ fn foreground() -> Result<()> {
     )?)?;
     file.sync_all()?;
     drop(file);
+    let _ = log_event(&d, "started");
     let stop = Arc::new(AtomicBool::new(false));
     let active = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(crate::update_coordination::Gate::default());
+    let update_lock = Arc::new(std::sync::Mutex::new(None));
     let started = Instant::now();
     let maintenance_stop = stop.clone();
     let maintenance = std::thread::spawn(move || crate::maintenance::run(&maintenance_stop));
@@ -426,9 +530,18 @@ fn foreground() -> Result<()> {
                     continue;
                 }
                 active.fetch_add(1, Ordering::SeqCst);
-                let (t, st, a) = (token.clone(), stop.clone(), active.clone());
+                let (t, st, a, log_dir, g, u) = (
+                    token.clone(),
+                    stop.clone(),
+                    active.clone(),
+                    d.clone(),
+                    gate.clone(),
+                    update_lock.clone(),
+                );
                 workers.push(std::thread::spawn(move || {
-                    let _ = serve(s, t, st, started, a.clone());
+                    if serve(s, t, st, started, a.clone(), g, u).is_err() {
+                        let _ = log_event(&log_dir, "request_failed");
+                    }
                     a.fetch_sub(1, Ordering::SeqCst);
                 }));
             }
@@ -442,6 +555,7 @@ fn foreground() -> Result<()> {
     for worker in workers {
         let _ = worker.join();
     }
+    let _ = log_event(&d, "stopped");
     let _ = fs::remove_file(endpoint);
     drop(lock);
     Ok(())
@@ -518,6 +632,35 @@ fn stop(d: &Path) -> Result<Value> {
     }
     Ok(json!({"available":false}))
 }
+fn prepare_update(d: &Path, transition: &str, version: Option<&str>) -> Result<Value> {
+    ensure!(
+        matches!(transition, "activate" | "rollback"),
+        "expected activate or rollback"
+    );
+    let (mut s, token) = connect(d)?;
+    send(
+        &mut s,
+        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+    )?;
+    let hello = receive(&mut s)?;
+    ensure!(
+        hello["ok"] == true
+            && hello["protocol"] == PROTOCOL
+            && hello["version"] == env!("CARGO_PKG_VERSION"),
+        "incompatible daemon"
+    );
+    send(
+        &mut s,
+        &json!({"protocol":PROTOCOL,"token":token,"op":"_prepare_update","transition":transition,"version":version}),
+    )?;
+    let result = receive(&mut s)?;
+    ensure!(
+        result["ok"] == true,
+        "update preparation failed: {}",
+        result["error"]
+    );
+    Ok(result["result"].clone())
+}
 pub fn command(sub: &str) -> Result<Value> {
     let r = root()?;
     let d = dir(&r)?;
@@ -526,6 +669,18 @@ pub fn command(sub: &str) -> Result<Value> {
             foreground()?;
             Ok(json!({"stopped":true}))
         }
+        "prepare-update" => prepare_update(&d, &std::env::args().nth(3).unwrap_or_else(|| "activate".into()), std::env::args().nth(4).as_deref()),
+        "resume" => {
+            let receipt = std::env::args().nth(3).context("update receipt required")?;
+            let (mut stream, token) = connect(&d)?;
+            send(&mut stream, &json!({"protocol":PROTOCOL,"token":token,"op":"_hello"}))?;
+            let hello = receive(&mut stream)?;
+            ensure!(hello["ok"] == true && hello["version"] == env!("CARGO_PKG_VERSION"), "incompatible daemon");
+            send(&mut stream, &json!({"protocol":PROTOCOL,"token":token,"op":"_resume","receipt":receipt}))?;
+            let reply = receive(&mut stream)?;
+            ensure!(reply["ok"] == true, "resume failed: {}", reply["error"]);
+            Ok(reply["result"].clone())
+        },
         "start" => start(&d),
         "stop" => stop(&d),
         "restart" => {
@@ -536,13 +691,13 @@ pub fn command(sub: &str) -> Result<Value> {
             Ok(control(&d, "_status").unwrap_or(json!({"available":false,"compatible":false})))
         }
         "doctor" => Ok(
-            json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":"loopback_token","storage":"journal_and_sqlite_snapshot"}),
+            json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":"loopback_token","storage":crate::daemon_diagnostics::storage()}),
         ),
         "logs" => {
             let mut s = String::new();
-            if d.join("daemon.log").exists() {
-                open_private(&d.join("daemon.log"), false)?
-                    .take(1024 * 1024)
+            if d.join("events.log").exists() {
+                open_private(&d.join("events.log"), false)?
+                    .take(64 * 1024)
                     .read_to_string(&mut s)?;
             }
             Ok(json!({"logs":s}))
@@ -551,7 +706,7 @@ pub fn command(sub: &str) -> Result<Value> {
             crate::daemon_service::configure(sub == "enable", &std::env::current_exe()?, &r)?;
             Ok(json!({"autostart":sub=="enable"}))
         }
-        _ => bail!("daemon start|stop|restart|status|enable|disable|logs|doctor|foreground"),
+        _ => bail!("daemon start|stop|restart|status|enable|disable|logs|doctor|foreground|prepare-update|resume"),
     }
 }
 
@@ -580,6 +735,8 @@ mod tests {
                 Arc::new(AtomicBool::new(false)),
                 Instant::now(),
                 Arc::new(AtomicUsize::new(1)),
+                Arc::new(crate::update_coordination::Gate::default()),
+                Arc::new(std::sync::Mutex::new(None)),
             )
             .unwrap();
         });

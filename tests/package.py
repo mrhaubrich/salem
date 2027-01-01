@@ -89,6 +89,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(reply)['result']['serverInfo']['version'] == version
     for name in ['BENCHMARKS.md', 'CHANGELOG.md', 'GUIDE.md', 'MONOREPO.md', 'TELEMETRY.md', 'LICENSE', 'SECURITY.md', 'README.md']:
         assert (binary.parent/name).read_bytes() == Path(name).read_bytes()
+    for name in ['daemon.md', 'daemon-readiness.md']:
+        assert (binary.parent/'docs'/name).read_bytes() == (Path('docs')/name).read_bytes()
     records = json.loads((binary.parent/'dependencies.json').read_text())
     locked = tomllib.loads(Path('Cargo.lock').read_text())['package']
     expected = {(p['name'], p['version']) for p in locked if 'source' in p}

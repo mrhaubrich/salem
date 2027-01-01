@@ -48,6 +48,11 @@ function Assert-SalemStopped {
     if (-not $ConfirmStopped) { throw 'Stop all Salem CLI and MCP writers, then rerun with -ConfirmStopped.' }
 }
 
+function Assert-SalemNoDaemonRegistration($Probe) {
+    & $Probe check-daemon-services $bin
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot replace Salem while daemon startup registrations may reference it.' }
+}
+
 function Move-SalemFile($Source, $Destination) {
     if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($Source, $Destination, [NullString]::Value) }
     else { [IO.File]::Move($Source, $Destination) }
@@ -188,26 +193,60 @@ try {
     $installedHash = if ([IO.File]::Exists($bin)) { Get-SalemHash $bin }
     Complete-SalemUpgrade $installedHash
 
+    $handoff = $null
+    if ($env:SALEM_UPDATE_WORKSPACE -or $env:SALEM_UPDATE_RECEIPT) {
+        if (-not $env:SALEM_UPDATE_WORKSPACE -or -not $env:SALEM_UPDATE_RECEIPT) {
+            throw 'Both update workspace and receipt are required'
+        }
+        Assert-SalemStopped
+        if (-not [IO.File]::Exists($bin)) { throw 'An existing Salem installation is required for a handoff' }
+        $handoff = Join-Path $stage 'handoff.exe'
+        [IO.File]::Copy($bin, $handoff)
+    }
+
     if ($Rollback) {
         if (-not [IO.File]::Exists($backup)) { throw 'No previous Salem installation to restore' }
         $upgrade = Read-SalemReceipt $receipt
         if ((Get-SalemHash $backup) -ne $upgrade.Previous) { throw 'Salem previous binary checksum mismatch' }
+        if ($handoff) {
+            $target = & $backup --version
+            if ($LASTEXITCODE -ne 0 -or $target -notmatch '^salem ([0-9]+\.[0-9]+\.[0-9]+)$') { throw 'Invalid backup version' }
+            $target = $Matches[1]
+            & $handoff update-handoff check $env:SALEM_UPDATE_WORKSPACE $env:SALEM_UPDATE_RECEIPT rollback $target
+            if ($LASTEXITCODE -ne 0) { throw 'Update handoff check failed' }
+        }
         if ($installedHash -eq $upgrade.Previous) {
+            if ($handoff) {
+                & $handoff update-handoff finish $env:SALEM_UPDATE_WORKSPACE $env:SALEM_UPDATE_RECEIPT rollback $target $bin $backup
+                if ($LASTEXITCODE -ne 0) { throw 'Update handoff health check failed' }
+            }
             Write-Output "Previous Salem binary already restored at $bin"
             return
         }
         if ($installedHash -ne $upgrade.Incoming) { throw 'Salem installed binary checksum mismatch' }
         Assert-SalemStopped
+        Assert-SalemNoDaemonRegistration $bin
         [IO.File]::Copy($backup, $stagedBinary)
         Invoke-SalemAgentSetup
         Move-SalemFile $stagedBinary $bin
+        if ($handoff) {
+            & $handoff update-handoff finish $env:SALEM_UPDATE_WORKSPACE $env:SALEM_UPDATE_RECEIPT rollback $target $bin $backup
+            if ($LASTEXITCODE -ne 0) { throw 'Update handoff health check failed' }
+        }
         Write-Output "Restored previous Salem binary at $bin"
         return
     }
 
+    if ($handoff) {
+        & $handoff update-handoff check $env:SALEM_UPDATE_WORKSPACE $env:SALEM_UPDATE_RECEIPT activate $version $archive
+        if ($LASTEXITCODE -ne 0) { throw 'Update handoff check failed' }
+    }
     $releaseHash = Get-SalemHash $release
     if ($installedHash -ne $releaseHash) {
-        if ($installedHash) { Assert-SalemStopped }
+        if ($installedHash) {
+            Assert-SalemStopped
+            Assert-SalemNoDaemonRegistration $release
+        }
         [IO.File]::Copy($release, $stagedBinary)
         if ($installedHash) {
             $stagedUpgrade = Join-Path $stage 'upgrade'
@@ -218,6 +257,10 @@ try {
         }
         Move-SalemFile $stagedBinary $bin
         Complete-SalemUpgrade $releaseHash
+    }
+    if ($handoff) {
+        & $handoff update-handoff finish $env:SALEM_UPDATE_WORKSPACE $env:SALEM_UPDATE_RECEIPT activate $version $bin $release
+        if ($LASTEXITCODE -ne 0) { throw 'Update handoff health check failed' }
     }
     if (-not $NoPath) {
         $old = [Environment]::GetEnvironmentVariable('Path', 'User')

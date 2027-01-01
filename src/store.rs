@@ -284,15 +284,8 @@ pub(crate) fn run_embedded(
                 | "simulate"
         );
     let cwd = std::env::current_dir()?;
-    let base = cwd
-        .ancestors()
-        .find(|p| {
-            p.join(".salem").symlink_metadata().is_ok()
-                || [".git", ".hg", ".svn"]
-                    .iter()
-                    .any(|m| p.join(m).symlink_metadata().is_ok())
-        })
-        .unwrap_or(&cwd);
+    let base_path = crate::workspace_gate::current_root()?;
+    let base = base_path.as_path();
     if op == "versioning" {
         return Ok(versioning());
     }
@@ -300,6 +293,18 @@ pub(crate) fn run_embedded(
         return crate::gitops::changes(base);
     }
     if op == "artifacts" {
+        let _lease = if args["action"] == "register" {
+            let root = base.join(".salem");
+            match fs::create_dir(&root) {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e.into()),
+            }
+            check_dir(&root)?;
+            Some(crate::workspace_gate::shared(&root)?)
+        } else {
+            None
+        };
         if args["action"] == "register" {
             if let Some(c) = control {
                 c.commit()?;
@@ -381,6 +386,12 @@ pub(crate) fn run_embedded(
         fs::create_dir(root)?;
     }
     check_dir(root)?;
+    // Coordinate embedded clients and daemon workers with update handoffs.
+    let _update_lease = if read_only {
+        None
+    } else {
+        Some(crate::workspace_gate::shared(root)?)
+    };
 
     #[cfg(not(windows))]
     let lock = File::open(root)?;

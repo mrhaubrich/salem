@@ -8,3 +8,5 @@ __pycache__/
 /.salem/**/*.sqlite*
 /.salem/**/*.db
 /.salem/**/*.db-*
+/.salem/update.lock
+/.salem/update-prepared.json

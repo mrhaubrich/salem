@@ -301,6 +301,167 @@ pub fn configure(enable: bool, executable: &Path, root: &Path) -> Result<()> {
     }
 }
 
+// Installation must never strand a login registration pointing at a removed
+// executable. Inspect only Salem-owned definitions. Leave them untouched and
+// require the user to disable them from their respective project directories.
+fn registration_in_use(name: &str) -> Result<()> {
+    anyhow::bail!("Salem daemon startup registration uses this executable ({name}). Stop the daemon and run 'salem daemon disable' from its project directory before replacing or removing the binary")
+}
+
+#[cfg(unix)]
+fn inspect_definitions(
+    directory: &Path,
+    prefix: &str,
+    suffix: &str,
+    matches: impl Fn(&str) -> bool,
+) -> Result<()> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(id) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(prefix))
+            .and_then(|n| n.strip_suffix(suffix))
+        else {
+            continue;
+        };
+        if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        ensure!(
+            entry.file_type()?.is_file(),
+            "cannot inspect non-regular daemon definition {}",
+            entry.path().display()
+        );
+        let contents = std::fs::read_to_string(entry.path())?;
+        if contents.contains(MARKER) && matches(&contents) {
+            registration_in_use(&entry.path().display().to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Check for existing startup registrations without changing service state.
+pub fn check_installed(executable: &Path) -> Result<()> {
+    path_text(executable)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::path::PathBuf;
+        let config = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(v) => PathBuf::from(v),
+            None => PathBuf::from(std::env::var_os("HOME").context("HOME is unavailable")?)
+                .join(".config"),
+        };
+        ensure!(
+            config.is_absolute(),
+            "user configuration directory must be absolute"
+        );
+        let exe = path_text(executable)?;
+        let current = format!("ExecStart={} daemon foreground", unit_argument(exe));
+        inspect_definitions(
+            &config.join("systemd/user"),
+            "salem-daemon-",
+            ".service",
+            |text| {
+                let Some(line) = text.lines().find(|line| line.starts_with("ExecStart=")) else {
+                    return true;
+                };
+                // Edited definitions in an unfamiliar format need manual inspection.
+                !(line.starts_with("ExecStart=\"") && line.ends_with("\" daemon foreground"))
+                    || line == current
+            },
+        )?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home =
+            std::path::PathBuf::from(std::env::var_os("HOME").context("HOME is unavailable")?);
+        ensure!(home.is_absolute(), "HOME must be absolute");
+        let argument = format!(
+            "<array><string>{}</string><string>daemon</string>",
+            xml(path_text(executable)?)
+        );
+        inspect_definitions(
+            &home.join("Library/LaunchAgents"),
+            "org.salem.daemon.",
+            ".plist",
+            |text| {
+                !text.contains("<key>ProgramArguments</key><array><string>")
+                    || text.contains(&argument)
+            },
+        )?;
+    }
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("schtasks")
+            .args(["/Query", "/FO", "CSV", "/NH"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .context("cannot enumerate scheduled tasks")?;
+        ensure!(output.status.success(), "cannot enumerate scheduled tasks");
+        for name in task_names(&task_xml_text(&output.stdout)) {
+            let query = std::process::Command::new("schtasks")
+                .args(["/Query", "/TN", &name, "/XML"])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .context("cannot query scheduled task")?;
+            ensure!(
+                query.status.success(),
+                "cannot inspect scheduled task {name}"
+            );
+            let text = task_xml_text(&query.stdout);
+            if text.contains(MARKER) && task_command_matches(&text, path_text(executable)?) {
+                registration_in_use(&name)?;
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    anyhow::bail!("daemon autostart inspection is unsupported on this operating system");
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+#[cfg(windows)]
+fn task_names(csv: &str) -> Vec<String> {
+    csv.lines()
+        .filter_map(|line| {
+            let rest = line
+                .trim_start_matches('\u{feff}')
+                .strip_prefix("\"\\SalemDaemon-")?;
+            let (id, _) = rest.split_once('"')?;
+            (id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| format!("\\SalemDaemon-{id}"))
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn task_command_matches(text: &str, executable: &str) -> bool {
+    fn normalize(path: &str) -> String {
+        path.trim_start_matches(r"\\?\")
+            .replace('/', "\\")
+            .to_lowercase()
+    }
+    let Some((_, rest)) = text.split_once("<Command>") else {
+        return true;
+    };
+    let Some((command, _)) = rest.split_once("</Command>") else {
+        return true;
+    };
+    let decoded = command
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'");
+    normalize(&decoded) == normalize(executable)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +477,30 @@ mod tests {
     #[test]
     fn escapes_systemd_arguments() {
         assert_eq!(unit_argument("/a b/%$\"\\"), "\"/a b/%%$\\\"\\\\\"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inspection_only_blocks_owned_matching_definitions() {
+        let mut random = [0u8; 16];
+        getrandom::getrandom(&mut random).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "salem-service-test-{}",
+            blake3::hash(&random).to_hex()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("salem-daemon-0123456789abcdef.service");
+        let inspect = || {
+            inspect_definitions(&dir, "salem-daemon-", ".service", |text| {
+                text.contains("target")
+            })
+        };
+        std::fs::write(&file, "target").unwrap();
+        assert!(inspect().is_ok());
+        std::fs::write(&file, format!("{MARKER} other")).unwrap();
+        assert!(inspect().is_ok());
+        std::fs::write(&file, format!("{MARKER} target")).unwrap();
+        assert!(inspect().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

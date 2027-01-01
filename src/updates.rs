@@ -1,4 +1,5 @@
 //! Per-user release discovery. Only an explicit CLI configuration can enable it.
+use crate::update_coordination::{self, Manifest};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -62,6 +63,15 @@ enum Action {
     Status,
     Configure,
     Check,
+    Stage,
+    Staged,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StageRequest {
+    path: PathBuf,
+    manifest: Manifest,
 }
 
 #[derive(Default, Deserialize)]
@@ -83,6 +93,7 @@ struct Request {
     policy: Option<Policy>,
     #[serde(default)]
     host_versions: HostVersions,
+    stage: Option<StageRequest>,
 }
 
 #[derive(Default)]
@@ -230,6 +241,9 @@ fn initialize(db: &Connection) -> Result<()> {
          );
          INSERT OR IGNORE INTO updates (id, policy) VALUES (1, 'disabled');
          CREATE TABLE IF NOT EXISTS notifications (version TEXT PRIMARY KEY);
+         CREATE TABLE IF NOT EXISTS staged_update (
+            id INTEGER PRIMARY KEY CHECK (id = 1), manifest TEXT NOT NULL
+         );
          COMMIT;",
     )?;
     Ok(())
@@ -446,9 +460,104 @@ fn diagnostics(host: HostVersions) -> Value {
     })
 }
 
+fn staged_report(db: Option<&Connection>) -> Result<Value> {
+    let Some(db) = db else {
+        return Ok(json!({"staged":null,"install_automatic":false}));
+    };
+    let exists: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='staged_update')",
+        [],
+        |row| row.get(0),
+    )?;
+    let manifest: Option<String> = if exists {
+        use rusqlite::OptionalExtension;
+        db.query_row("SELECT manifest FROM staged_update WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .optional()?
+    } else {
+        None
+    };
+    let Some(manifest) = manifest else {
+        return Ok(json!({"staged":null,"install_automatic":false}));
+    };
+    let manifest: Manifest = serde_json::from_str(&manifest)?;
+    let path = update_coordination::verify(&profile()?.join("staged"), &manifest)?;
+    Ok(json!({"staged":manifest,"artifact":path,"install_automatic":false}))
+}
+
+fn stage_allowed(state: &State, version: &str, now: i64) -> bool {
+    state.policy != Policy::Disabled
+        && state.usable(now) == Some(version)
+        && release_change(version)
+            .is_some_and(|change| state.policy == Policy::Manual || state.policy.eligible(change))
+}
+
+/// Revalidate the currently staged artifact and discovery policy immediately
+/// before a daemon requests an activation permit. This never executes it.
+pub(crate) fn verified_stage() -> Result<(PathBuf, Manifest)> {
+    let db = open_profile(false, false)?.context("no update profile")?;
+    let state = State::read(&db)?;
+    ensure!(state.policy != Policy::Disabled, "updates are disabled");
+    let manifest: String =
+        db.query_row("SELECT manifest FROM staged_update WHERE id=1", [], |row| {
+            row.get(0)
+        })?;
+    let manifest: Manifest = serde_json::from_str(&manifest)?;
+    ensure!(
+        stage_allowed(&state, &manifest.version, clock()?),
+        "staged release is no longer eligible"
+    );
+    let path = update_coordination::verify(&profile()?.join("staged"), &manifest)?;
+    Ok((path, manifest))
+}
+
+fn stage_update(request: StageRequest, now: i64) -> Result<Value> {
+    let mut db = open_profile(false, true)?.context("configure and check updates first")?;
+    initialize(&db)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let state = State::read(&tx)?;
+    ensure!(
+        stage_allowed(&state, &request.manifest.version, now),
+        "stage only an eligible discovered newer stable release"
+    );
+    let dir = profile()?.join("staged");
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) => ensure!(meta.is_dir(), "unsafe staging directory"),
+        Err(e) if e.kind() == ErrorKind::NotFound => create_directory(&dir)?,
+        Err(e) => return Err(e.into()),
+    }
+    update_coordination::stage(&dir, &request.path, &request.manifest)?;
+    tx.execute(
+        "INSERT OR REPLACE INTO staged_update (id, manifest) VALUES (1, ?)",
+        [serde_json::to_string(&request.manifest)?],
+    )?;
+    tx.commit()?;
+    staged_report(Some(&db))
+}
+
 pub fn run(args: &Value, cli: bool) -> Result<Value> {
     let request: Request = serde_json::from_value(args.clone())?;
     let now = clock()?;
+    if matches!(request.action, Action::Stage | Action::Staged) {
+        ensure!(cli, "stage and inspect updates through the CLI");
+        ensure!(
+            request.policy.is_none(),
+            "set update policy through configure"
+        );
+        return if matches!(request.action, Action::Stage) {
+            stage_update(
+                request
+                    .stage
+                    .context("provide a local artifact and trusted manifest")?,
+                now,
+            )
+        } else {
+            ensure!(request.stage.is_none(), "stage data requires stage action");
+            staged_report(open_profile(false, false)?.as_ref())
+        };
+    }
+    ensure!(request.stage.is_none(), "stage data requires stage action");
     let (state, source) = match request.action {
         Action::Configure => {
             ensure!(cli, "configure updates through the CLI");
@@ -481,6 +590,7 @@ pub fn run(args: &Value, cli: bool) -> Result<Value> {
                 (State::default(), "disabled")
             }
         }
+        Action::Stage | Action::Staged => unreachable!(),
     };
     let latest = state
         .usable(now)
