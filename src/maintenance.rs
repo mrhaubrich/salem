@@ -23,6 +23,45 @@ const UPDATE: Service = Service {
     side_effects: "policy-controlled release metadata",
 };
 
+// Validate the declared graph before starting any maintenance work.
+fn validate_services(services: &[&Service], capacity: usize) -> Result<(), &'static str> {
+    use std::collections::{HashMap, HashSet};
+    fn visit<'a>(
+        id: &'a str,
+        services: &HashMap<&'a str, &'a Service>,
+        visiting: &mut HashSet<&'a str>,
+        done: &mut HashSet<&'a str>,
+    ) -> Result<(), &'static str> {
+        if done.contains(id) {
+            return Ok(());
+        }
+        if !visiting.insert(id) {
+            return Err("maintenance dependency cycle");
+        }
+        let service = services.get(id).ok_or("unknown maintenance dependency")?;
+        for dependency in service.dependencies {
+            visit(dependency, services, visiting, done)?;
+        }
+        visiting.remove(id);
+        done.insert(id);
+        Ok(())
+    }
+    let mut by_id = HashMap::new();
+    for service in services {
+        if service.workers == 0 || service.workers > capacity {
+            return Err("maintenance resource limit exceeded");
+        }
+        if by_id.insert(service.id, *service).is_some() {
+            return Err("duplicate maintenance service");
+        }
+    }
+    let (mut visiting, mut done) = (HashSet::new(), HashSet::new());
+    for id in by_id.keys() {
+        visit(id, &by_id, &mut visiting, &mut done)?;
+    }
+    Ok(())
+}
+
 // Time is supplied by the caller so missed deadlines and retries can be tested
 // without sleeping. One service runs at a time and missed intervals coalesce.
 #[derive(Default)]
@@ -81,6 +120,9 @@ pub fn status() -> serde_json::Value {
 }
 
 pub fn run(stop: &AtomicBool) {
+    if validate_services(&[&UPDATE], 1).is_err() {
+        return;
+    }
     let started = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         let due = {
@@ -126,6 +168,30 @@ mod tests {
         assert_eq!(delay(0), UPDATE.interval);
         assert!(delay(1) < UPDATE.interval);
         assert!(delay(u32::MAX) <= UPDATE.interval);
+    }
+
+    #[test]
+    fn service_graph_rejects_cycles_missing_dependencies_and_exhaustion() {
+        let a = Service {
+            id: "a",
+            dependencies: &["b"],
+            ..UPDATE
+        };
+        let b = Service {
+            id: "b",
+            dependencies: &["a"],
+            ..UPDATE
+        };
+        let root = Service {
+            id: "b",
+            dependencies: &[],
+            ..UPDATE
+        };
+        assert!(validate_services(&[&a, &b], 1).is_err());
+        assert!(validate_services(&[&a], 1).is_err());
+        assert!(validate_services(&[&a, &root], 1).is_ok());
+        assert!(validate_services(&[&a, &root], 0).is_err());
+        assert!(validate_services(&[&root, &root], 1).is_err());
     }
 
     #[test]
