@@ -54,6 +54,7 @@ jobs:
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
       - run: python3 tests/daemon.py
+      - run: python3 tests/daemon_delivery.py
       - run: python3 tests/daemon_recovery.py
       - run: python3 tests/daemon_cancellation.py
       - run: python3 tests/daemon_handoff_install.py
@@ -161,6 +162,7 @@ jobs:
       - name: Test local daemon
         timeout-minutes: 5
         run: python tests/daemon.py
+      - run: python tests/daemon_delivery.py
       - run: python tests/daemon_recovery.py
       - run: python tests/daemon_cancellation.py
       - run: python tests/daemon_handoff_install.py
