@@ -46,4 +46,24 @@ with tempfile.TemporaryDirectory() as temp:
     assert not definitions[0].exists()
     run("check-daemon-services", binary)
     assert project.is_dir()
+    # A headless host without a user systemd manager must leave no unit
+    # behind. Foreground execution remains available without systemd.
+    systemctl.write_text("#!/bin/sh\nexit 1\n")
+    assert run("daemon", "enable", ok=False).returncode != 0
+    assert not list((home / ".config/systemd/user").glob("salem-daemon-*.service"))
+    child = subprocess.Popen([binary, "daemon", "foreground"], cwd=project, env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    try:
+        import time
+        deadline = time.monotonic() + 10
+        while not __import__("json").loads(run("daemon", "status").stdout)["available"]:
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        run("daemon", "stop")
+        assert child.wait(timeout=10) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
     print("Daemon registration inspection passed")

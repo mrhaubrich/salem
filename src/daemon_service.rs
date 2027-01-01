@@ -111,6 +111,8 @@ fn configure_linux(enable: bool, executable: &str, root: &str) -> Result<()> {
     let file = config.join("systemd/user").join(&name);
     let exists = managed_file(&file)?;
     if enable {
+        // Check the user manager before creating a persistent unit.
+        command("systemctl", &["--user", "show", "--property=Version"])?;
         let working_directory = format!("{}/.", root.trim_end_matches('/')).replace('%', "%%");
         let unit = format!("# {MARKER}\n[Unit]\nDescription=Salem daemon\n\n[Service]\nType=simple\nExecStart={} daemon foreground\nWorkingDirectory={}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n",
             unit_argument(executable), working_directory);
