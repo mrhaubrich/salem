@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
 import tempfile
 import time
 
@@ -36,6 +37,15 @@ with tempfile.TemporaryDirectory() as temp:
                                 estimate=dict(credits=1, usd_micros=0)))
         call("daemon", "prepare-update", "rollback", "1.1.0", ok=False)
         call("guard", data=dict(action="settle", id="held", actual=dict(credits=1, usd_micros=0)))
+        # An unreadable ledger must not authorize an update.
+        db = sqlite3.connect(project / ".salem/guard.sqlite")
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+            call("daemon", "prepare-update", "rollback", "1.1.0", ok=False)
+        finally:
+            db.rollback()
+            db.close()
+        assert not call("daemon", "status")["update_prepared"]
         # Activation requires a verified staged update.
         call("daemon", "prepare-update", "activate", ok=False)
         prepared = call("daemon", "prepare-update", "rollback", "1.1.0")

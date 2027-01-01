@@ -346,6 +346,7 @@ pub fn outstanding(root: &std::path::Path) -> Result<usize> {
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
+    db.busy_timeout(std::time::Duration::from_millis(300))?;
     let raw: String = db.query_row(
         "SELECT coalesce((SELECT data FROM guard WHERE id=1),'null')",
         [],

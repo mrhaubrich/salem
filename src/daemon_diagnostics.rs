@@ -221,7 +221,18 @@ pub fn active_tasks() -> anyhow::Result<usize> {
             continue;
         };
         anyhow::ensure!(entry.file_type()?.is_dir(), "unsafe plan journal");
-        let status = crate::store::run_embedded("status", &json!({"plan_id":id}), None)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let control = crate::mcp::Control::remote(
+            move || {
+                anyhow::ensure!(
+                    std::time::Instant::now() < deadline,
+                    "diagnostic deadline exceeded"
+                );
+                Ok(())
+            },
+            || Ok(()),
+        );
+        let status = crate::store::run_embedded("status", &json!({"plan_id":id}), Some(&control))?;
         count += status["claims"].as_object().map_or(0, |v| v.len());
         if !status["active"].is_null() {
             count += 1;
