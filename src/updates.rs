@@ -476,7 +476,11 @@ fn refresh_with_cancel(
         !cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst)),
         "background update check cancelled"
     );
-    let fetched = if cancel.is_some() { Some(fetched?) } else { fetched.ok() };
+    let fetched = if cancel.is_some() {
+        Some(fetched?)
+    } else {
+        fetched.ok()
+    };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let state = State::read(&tx)?;
     let source = if state.policy == Policy::Disabled {
@@ -738,7 +742,10 @@ pub(crate) fn cached_status() -> Result<Value> {
 }
 
 /// Scheduled discovery respects the existing per-user update policy.
-pub(crate) fn background_check(stop: &std::sync::atomic::AtomicBool, timeout: Duration) -> Result<()> {
+pub(crate) fn background_check(
+    stop: &std::sync::atomic::AtomicBool,
+    timeout: Duration,
+) -> Result<()> {
     if let Some(mut db) = open_profile(false, true)? {
         if State::read(&db)?.policy.automatic() {
             refresh_with_cancel(&mut db, clock()?, true, Some(stop), timeout)?;
@@ -763,9 +770,12 @@ mod tests {
                 .unwrap()
         };
         let start = std::time::Instant::now();
-        assert!(
-            collect_release(child(), Some(&AtomicBool::new(true)), Duration::from_secs(30)).is_err()
-        );
+        assert!(collect_release(
+            child(),
+            Some(&AtomicBool::new(true)),
+            Duration::from_secs(30)
+        )
+        .is_err());
         assert!(collect_release(child(), None, Duration::from_millis(30)).is_err());
         assert!(start.elapsed() < Duration::from_secs(3));
     }
