@@ -72,7 +72,9 @@ with tempfile.TemporaryDirectory() as temp:
         with stream:
             send(stream, common | dict(op="_hello", workspace=endpoint["workspace"]))
             assert receive(stream)["ok"]
-            send(stream, common | dict(op="next", args=request, controlled=True))
+            send(stream, common | dict(op="next", args=request, controlled=True,
+                scope=dict(workspace=endpoint["workspace"], plan="default", authority="workspace",
+                           deadline_ms=30000, cancellation="acknowledged")))
             assert receive(stream)["kind"] == "commit"
             send(stream, {"commit": True})
             # The response is deliberately never read.

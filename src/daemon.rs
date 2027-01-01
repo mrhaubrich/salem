@@ -263,20 +263,99 @@ fn receive_controlled(s: &mut Stream, control: &crate::mcp::Control) -> Result<V
     receive_deadline(s, TIMEOUT, Some(control))
 }
 
-fn remote_control(stream: &Stream) -> Result<crate::mcp::Control> {
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct RequestScope {
+    workspace: String,
+    plan: String,
+    authority: String,
+    deadline_ms: u64,
+    cancellation: String,
+}
+
+impl RequestScope {
+    fn plan(args: &Value) -> Result<String> {
+        ensure!(args.is_object(), "request arguments must be an object");
+        let plan = match args.get("plan_id") {
+            Some(value) => value.as_str().context("invalid plan ID")?,
+            None => "default",
+        };
+        ensure!(
+            !plan.is_empty()
+                && plan.len() <= 80
+                && plan
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+            "invalid plan ID"
+        );
+        Ok(plan.into())
+    }
+
+    fn local(args: &Value, controlled: bool) -> Result<Self> {
+        Ok(Self {
+            workspace: workspace_id()?,
+            plan: Self::plan(args)?,
+            authority: "workspace".into(),
+            deadline_ms: 30000,
+            cancellation: if controlled {
+                "acknowledged"
+            } else {
+                "disconnect"
+            }
+            .into(),
+        })
+    }
+
+    fn validate(&self, args: &Value, controlled: bool) -> Result<()> {
+        ensure!(
+            self.workspace == workspace_id()? && self.plan == Self::plan(args)?,
+            "request workspace or plan mismatch"
+        );
+        ensure!(
+            self.authority == "workspace",
+            "host authority is unavailable to daemon clients"
+        );
+        ensure!(
+            (1..=30000).contains(&self.deadline_ms),
+            "invalid request deadline"
+        );
+        ensure!(
+            self.cancellation
+                == if controlled {
+                    "acknowledged"
+                } else {
+                    "disconnect"
+                },
+            "invalid cancellation mode"
+        );
+        Ok(())
+    }
+}
+
+fn client_connected(stream: &Stream, deadline: Instant) -> Result<()> {
+    ensure!(Instant::now() < deadline, "request deadline exceeded");
+    match local_transport::peek(stream) {
+        Ok(0) => bail!("request cancelled"),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn remote_control(
+    stream: &Stream,
+    deadline: Instant,
+    acknowledged: bool,
+) -> Result<crate::mcp::Control> {
     let check_stream = stream.try_clone()?;
     let commit_stream = stream.try_clone()?;
     Ok(crate::mcp::Control::remote(
+        move || client_connected(&check_stream, deadline),
         move || {
-            // Detect a cancelled client while waiting for a coordinator lock.
-            match local_transport::peek(&check_stream) {
-                Ok(0) => bail!("request cancelled"),
-                Ok(_) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
-                Err(e) => Err(e.into()),
+            ensure!(Instant::now() < deadline, "request deadline exceeded");
+            if !acknowledged {
+                return Ok(());
             }
-        },
-        move || {
             let mut stream = commit_stream.try_clone()?;
             send(&mut stream, &json!({"kind":"commit"}))?;
             let ack = receive(&mut stream)?;
@@ -370,7 +449,7 @@ pub fn dispatch(op: &str, args: &Value, control: Option<&crate::mcp::Control>) -
         }
         send(
             &mut stream,
-            &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":args,"controlled":control.is_some()}),
+            &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":args,"controlled":control.is_some(),"scope":RequestScope::local(args, control.is_some())?}),
         )?;
         let reply = if let Some(c) = control {
             let first = receive_controlled(&mut stream, c)?;
@@ -526,13 +605,13 @@ fn serve(
                         op != "claim" || req["args"].get("base").is_none(),
                         "Git assignments require embedded execution"
                     );
+                    let controlled = req["controlled"] == true;
+                    let scope: RequestScope = serde_json::from_value(req["scope"].clone())?;
+                    scope.validate(&req["args"], controlled)?;
+                    let deadline = Instant::now() + Duration::from_millis(scope.deadline_ms);
                     let _admission = gate.enter()?;
-                    let control = if req["controlled"] == true {
-                        Some(remote_control(&s)?)
-                    } else {
-                        None
-                    };
-                    crate::store::run_embedded(op, &req["args"], control.as_ref())
+                    let control = remote_control(&s, deadline, controlled)?;
+                    crate::store::run_embedded(op, &req["args"], Some(&control))
                 }
             }
         })();
@@ -786,6 +865,21 @@ mod tests {
     }
 
     #[test]
+    fn request_scope_rejects_cross_plan_and_host_authority() {
+        let args = json!({"plan_id":"one"});
+        let mut scope = RequestScope::local(&args, false).unwrap();
+        assert!(scope.validate(&args, false).is_ok());
+        assert!(scope.validate(&json!({"plan_id":"two"}), false).is_err());
+        assert!(scope.validate(&args, true).is_err());
+        scope.authority = "host".into();
+        assert!(scope.validate(&args, false).is_err());
+        scope.authority = "workspace".into();
+        scope.deadline_ms = 0;
+        assert!(scope.validate(&args, false).is_err());
+        assert!(RequestScope::local(&json!({"plan_id":"../other"}), false).is_err());
+    }
+
+    #[test]
     fn logs_drop_unknown_events_and_fields() {
         assert!(safe_log_line(r#"{"time":1,"event":"secret"}"#).is_none());
         let line = safe_log_line(r#"{"time":1,"event":"started","secret":"hidden"}"#).unwrap();
@@ -851,7 +945,7 @@ mod tests {
         for allowed in [false, true] {
             let (mut client, server) = pair();
             let worker = std::thread::spawn(move || {
-                let control = remote_control(&server).unwrap();
+                let control = remote_control(&server, Instant::now() + TIMEOUT, true).unwrap();
                 control.check().unwrap();
                 control.commit().is_ok()
             });
@@ -865,7 +959,7 @@ mod tests {
     fn disconnected_client_cannot_commit() {
         let (client, server) = pair();
         drop(client);
-        let control = remote_control(&server).unwrap();
+        let control = remote_control(&server, Instant::now() + TIMEOUT, true).unwrap();
         assert!(control.commit().is_err());
     }
 }
