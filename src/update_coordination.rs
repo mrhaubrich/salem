@@ -207,6 +207,10 @@ impl Gate {
         true
     }
 
+    pub fn active(&self) -> usize {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).active
+    }
+
     pub fn ready(&self) -> bool {
         let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         state.draining && state.active == 0

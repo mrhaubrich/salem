@@ -356,11 +356,14 @@ impl Read for Stream {
         }
         let start = Instant::now();
         loop {
-            match self.file.read(buf) {
+            match self.peek() {
                 Ok(0) => return Ok(0),
-                Err(ref e) if e.raw_os_error() == Some(232) => (),
-                Err(e) if e.raw_os_error() == Some(109) => return Ok(0),
-                result => return result,
+                Ok(_) => match self.file.read(buf) {
+                    Err(ref e) if e.raw_os_error() == Some(232) => (),
+                    result => return result,
+                },
+                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                Err(e) => return Err(e),
             }
             wait(start, self.read_ms.load(Ordering::Relaxed))?;
         }

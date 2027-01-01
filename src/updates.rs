@@ -646,6 +646,21 @@ fn take_notice(db: &mut Connection, now: i64) -> Result<Option<String>> {
     Ok((inserted == 1).then(|| format!("Salem {version} is available. {RELEASES}")))
 }
 
+/// Read only the cached policy result. This never performs discovery or emits notices.
+pub(crate) fn cached_status() -> Result<Value> {
+    let Some(db) = open_profile(false, false)? else {
+        return Ok(json!({"state":"disabled","available":false}));
+    };
+    let state = State::read(&db)?;
+    let latest = state
+        .usable(clock()?)
+        .filter(|_| state.policy != Policy::Disabled);
+    Ok(
+        json!({"state":state.source(clock()?), "available":latest.and_then(release_change).is_some(),
+        "version":latest, "checked_at":state.checked_at.filter(|_| latest.is_some())}),
+    )
+}
+
 /// Scheduled discovery respects the existing per-user update policy.
 pub(crate) fn background_check() -> Result<()> {
     if let Some(mut db) = open_profile(false, true)? {

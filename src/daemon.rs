@@ -134,6 +134,37 @@ fn log_event(directory: &Path, event: &str) -> Result<()> {
     Ok(())
 }
 
+// Ignore malformed or foreign log records rather than exposing their contents.
+fn safe_log_line(line: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    let time = value["time"].as_u64()?;
+    let event = value["event"].as_str()?;
+    if !matches!(event, "started" | "stopped" | "request_failed") {
+        return None;
+    }
+    Some(format!("{{\"time\":{time},\"event\":\"{event}\"}}\n"))
+}
+
+fn read_logs(directory: &Path) -> Result<String> {
+    let mut output = String::new();
+    for name in ["events.previous.log", "events.log"] {
+        let path = directory.join(name);
+        if !path.try_exists()? {
+            continue;
+        }
+        let mut contents = String::new();
+        open_private(&path, false)?
+            .take(64 * 1024)
+            .read_to_string(&mut contents)?;
+        for line in contents.lines() {
+            if let Some(safe) = safe_log_line(line) {
+                output.push_str(&safe);
+            }
+        }
+    }
+    Ok(output)
+}
+
 fn workspace_id() -> Result<String> {
     Ok(blake3::hash(root()?.as_os_str().as_encoded_bytes())
         .to_hex()
@@ -183,11 +214,9 @@ fn read_until(
             !remaining.is_zero(),
             "daemon frame timed out; execution status may be unknown"
         );
-        s.set_read_timeout(Some(if control.is_some() {
-            remaining.min(Duration::from_millis(100))
-        } else {
-            remaining
-        }))?;
+        // Whole milliseconds avoid invalid timeval rounding on macOS.
+        let poll = remaining.as_millis().clamp(1, 100) as u64;
+        s.set_read_timeout(Some(Duration::from_millis(poll)))?;
         match s.read(&mut bytes[offset..]) {
             Ok(0) => bail!("daemon closed the connection"),
             Ok(n) => offset += n,
@@ -413,7 +442,7 @@ fn serve(
             }
             match op {
                 "_status" => Ok(
-                    json!({"available":true,"compatible":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"uptime_seconds":started.elapsed().as_secs(),"active_operations":active.load(Ordering::SeqCst).saturating_sub(1),"protocol":PROTOCOL,"maintenance":crate::maintenance::status(),"resources":crate::daemon_diagnostics::resources(),"update_prepared":gate.ready()}),
+                    json!({"available":true,"compatible":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"uptime_seconds":started.elapsed().as_secs(),"connected_clients":active.load(Ordering::SeqCst).saturating_sub(1),"active_operations":gate.active(),"protocol":PROTOCOL,"maintenance":crate::maintenance::status(),"resources":crate::daemon_diagnostics::resources(),"update_prepared":gate.ready()}),
                 ),
                 "_prepare_update" => {
                     let _transition = TRANSITION_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -714,15 +743,7 @@ pub fn command(sub: &str) -> Result<Value> {
         "doctor" => Ok(
             json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":if cfg!(windows) { "named_pipe_sid" } else { "unix_socket_uid" },"storage":crate::daemon_diagnostics::storage()}),
         ),
-        "logs" => {
-            let mut s = String::new();
-            if d.join("events.log").exists() {
-                open_private(&d.join("events.log"), false)?
-                    .take(64 * 1024)
-                    .read_to_string(&mut s)?;
-            }
-            Ok(json!({"logs":s}))
-        }
+        "logs" => Ok(json!({"logs":read_logs(&d)?})),
         "enable" | "disable" => {
             crate::daemon_service::configure(sub == "enable", &std::env::current_exe()?, &r)?;
             Ok(json!({"autostart":sub=="enable"}))
@@ -753,6 +774,13 @@ mod tests {
             let (server, _) = listener.accept().unwrap();
             (client.join().unwrap(), server)
         }
+    }
+
+    #[test]
+    fn logs_drop_unknown_events_and_fields() {
+        assert!(safe_log_line(r#"{"time":1,"event":"secret"}"#).is_none());
+        let line = safe_log_line(r#"{"time":1,"event":"started","secret":"hidden"}"#).unwrap();
+        assert!(!line.contains("hidden"));
     }
 
     #[test]

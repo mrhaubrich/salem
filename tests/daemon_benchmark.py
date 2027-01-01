@@ -41,6 +41,11 @@ with tempfile.TemporaryDirectory() as tmp:
     proc = Path("/proc") / str(state["pid"])
 
     def counters():
+        if os.name == "nt" or not Path("/proc/self/status").exists():
+            try:
+                return call("daemon", "status")["resources"]
+            except (RuntimeError, KeyError, OSError):
+                return None
         try:
             fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
             io = dict(line.split(": ", 1) for line in (proc / "io").read_text().splitlines())
@@ -59,8 +64,13 @@ with tempfile.TemporaryDirectory() as tmp:
         while not stop_monitor.is_set():
             sample = counters()
             if sample is not None:
-                peak.append(sample["resident_kib"])
-            stop_monitor.wait(0.01)
+                rss = sample.get("resident_kib")
+                if rss is not None:
+                    if not peak:
+                        peak.append(rss)
+                    else:
+                        peak[0] = max(peak[0], rss)
+            stop_monitor.wait(0.1)
 
     watcher = threading.Thread(target=monitor, daemon=True)
     watcher.start()
