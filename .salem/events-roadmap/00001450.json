@@ -1,0 +1,1 @@
+{"body":{"args":{"id":"SRM032","lease_seconds":7200,"plan_id":"roadmap","revision":1449,"worker":"stable"},"format":4,"issued":1798806377,"lease_until":null,"machine":"local","op":"claim","prior":"f6db57e5593cacec500ba0d88aee7207acdd237cb8d382141478abdb0d13f95d","schema":11,"selected":null},"digest":"a43c87d4256e230d326ee6f536f24efd8f558323451917581d4e309c86fe4b0f"}

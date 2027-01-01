@@ -1,0 +1,1 @@
+{"body":{"args":{"id":"TEL02","lease_seconds":7200,"plan_id":"roadmap","revision":1409,"worker":"stable"},"format":4,"issued":1798806372,"lease_until":null,"machine":"local","op":"claim","prior":"381df3f199a5df746fdd804043adfff950d4f08cd3a9c3810287a934be9ec489","schema":11,"selected":null},"digest":"c413581118a2fb92a786f7d2d5e67246e8ba0e72c8388c27f31852210b9bb032"}
