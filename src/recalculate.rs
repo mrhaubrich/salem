@@ -47,6 +47,9 @@ impl State {
             let mut request = args.clone();
             request["role"] = json!("all");
             request["task"] = self.context(id)?;
+            if request.get("calibration").is_some() {
+                request["task"]["domain"] = class["signals"]["domain"].clone();
+            }
             if class["class"] == "critical" {
                 request["task"]["risk"] = json!(5);
             }

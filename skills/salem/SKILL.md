@@ -203,3 +203,12 @@ Compare exact values, measured ranges and independent reviews. Keep missing
 measurements pending. Never invent evidence, approval or producer identity.
 Check comparison passed, pending and failures before reporting readiness.
 Use the normal intention lifecycle and require owner approval for changes.
+
+
+### Policy calibration (0.19+)
+Use calibration only with host-supplied historical observations with unique opaque receipts and versioned
+models. Preserve the task domain and exact role, model, version and effort
+groups. When evidence is sparse or missing, retain default advice. Omit
+calibration to return to default routing. Never bypass eligibility, mandatory
+checks, intent, permissions or cost limits. Review policy evaluations and
+their evidence with the owner. Evaluation does not activate a policy.

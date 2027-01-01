@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 0.19.0
+
+- Add optional evidence-based calibration to routing advice. Supply versioned model catalog entries, task domains and historical observations. Sparse or unmatched evidence keeps default routing.
+- Add policy evaluation with versioned snapshots, pairwise evidence, explicit review, deterministic replay and revert. Evaluation never activates a policy automatically.
+- Upgrade readers before sharing new data. Stock 0.18 skills transition to 0.19 and back on rollback. Preserve customized integrations and back up the journal and source before upgrading.
+
 ## 0.18.0
 
 - Add shared, versioned intent profiles for software, delivery, content, data, interactive experiences and media. Compare exact values, measured ranges and independent reviews against pinned evidence. Missing observations remain pending.

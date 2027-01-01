@@ -1032,7 +1032,83 @@ collect measurements or establish actor identity itself.
 Stop writers and back up the executable, journal and matching source and
 artifacts. Upgrade every reader before writing profile intentions. Keep the
 backup for rollback because older readers may not understand new events.
-Stock 0.17 skills transition to 0.18 during installation and back on rollback
+Stock 0.18 skills transition to 0.19 during installation and back on rollback
 when the installer has the prior stock copy. Customized skills and existing
 client configurations require manual review. Restore the matching project
 backup separately if newer events were written.
+
+
+## Policy calibration in 0.19.0
+
+Routing advice can use optional host-supplied historical observations. Include
+`calibration` at the top level of an advise request, with `as_of` in Unix
+seconds and a `history` list. Each observation supplies `observed_at` in Unix
+seconds, a unique local `receipt` identifier, `role`, `model`, `model_version`, `domain`, `effort`, `attempts`,
+`total_cost_micros`, `accepted` and `quality_bps`. Supply the model version
+in the catalog and the domain in the task. Calibration uses exact matching
+groups. Missing or sparse evidence leaves the default routing in place.
+Omit `calibration` to return to default advice. Calibration cannot bypass
+eligibility, permissions, cost limits, intent or mandatory checks.
+
+Policy evaluation is available through `salem policy-evaluate --json` or the
+advanced MCP `policy-evaluate` tool with a `report` object. Review versioned
+snapshots and pairwise evidence before any policy decision. Evaluation provides
+deterministic replay and revert and never activates a policy automatically.
+
+### Calibration evidence
+
+Supply one observation per comparable role run using a common currency and
+cost unit. The task supplies `domain`, and each catalog model supplies
+`version`. History is limited to 1,024 observations. The 90-day window
+includes its boundary and excludes future observations. Each exact role,
+model, version, domain and effort group needs at least 20 observations,
+10 accepted runs and 10 observations in the last 30 days. Each row represents
+one role run with a unique opaque receipt; duplicate receipts are rejected. Do not
+include secrets or task content. The host attests that the runs are comparable
+and genuine; Salem does not independently verify sample provenance. Set `accepted` to a boolean and `attempts` to the number of
+attempts for that run, including retries.
+
+A candidate must reduce cost per accepted run by at least 10% without
+worsening acceptance rate, mean quality or retries per accepted run. It
+must retain the catalog skill rating, not increase the catalog model tier,
+stay within catalog cost and latency,
+and preserve baseline reuse. Calibration applies to role advice (not legacy class-only advice) and skips
+high risk, high uncertainty and active role failures. Overrides and preferences
+remain in force. Effort must be supported and stay between the requested
+minimum and baseline recommendation. An explicit role rule fixes baseline
+effort. When calibration changes advice, inspect `reason` and the
+`calibration` evidence for the baseline and selected groups.
+
+Observation attempts range from 1 to 32, quality from 0 to 10,000 basis
+points, and cost is at most 1,000,000,000,000 micros per observation.
+The returned cost per accepted run rounds up and mean quality rounds down.
+Keep historical data local according to your own data handling rules. The optional
+calibration object also works with full preflight and recalculate, using the
+Salem classification domain (security, data, api, copy or general). No history
+is stored in the journal or automatically collected from telemetry.
+
+### Policy evaluation
+
+Send an evaluation request with `action`, `baseline`, `candidate` and
+`pairs`. Each policy has an integer `version`, `bounds`, `optional_steps`,
+`provider_calls`, `compression`, `reuse`, `context_tokens` and
+`reasoning`. Bounds contain `contract`, `approved_intent`,
+`mandatory_steps`, `permissions`, `cost_ceiling_micros`, `credits_ceiling`
+and `concurrency_ceiling`. Compression is `none`, `compact` or
+`role_packet`. Each pair has a unique `case` and a `baseline` and
+`candidate` trial. Trials contain `accepted`, `checks_passed`,
+`intent_passed`, `cost_micros`, `retries`, `provider_calls`,
+`context_tokens`, `cache_hits` and `duration_ms`.
+
+Use `compare` to inspect the proposal digest, metrics and
+`eligible_for_review`. Policies must have consecutive versions and preserve
+bounds and mandatory reasoning. Evaluation requires at least 10 unique
+paired cases and 10 accepts per policy, no case-level quality regression,
+no worsening cost or retries per accepted run, and measurable improvement.
+Use `replay` with the exact proposal digest and `approved:true` only after
+owner review of an eligible proposal. Use `revert` with the digest to
+select the baseline again. These operations return a selected configuration
+without persisting or dispatching it. Supply equivalent pinned trials and
+retain their original snapshots for deterministic replay and rollback. The host
+remains responsible for
+enforcing mandatory checks, intent, permissions and cost limits.

@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("policy-evaluate","Compare and replay reviewed versioned execution policies without dispatch",vec!["report"]),
         ("update","Inspect release compatibility and check under the existing update policy",vec!["report"]),
         ("guard","Inspect or reserve local execution budgets, settle usage and classify failures",vec!["report"]),
         ("execution_observe","Submit one finalized measured task only with existing explicit expanded consent",vec!["observation"]),
@@ -84,6 +85,7 @@ fn tools() -> Vec<Value> {
             for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
                 props[field]=json!({"type":"object"});
             }
+            props["calibration"]=json!({"type":"object"});
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});
         }
@@ -347,7 +349,9 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
                 return error(id, -32602, "invalid tool arguments");
             }
             let op = p["name"].as_str().unwrap();
-            let res = if op == "update" {
+            let res = if op == "policy-evaluate" {
+                crate::policy_eval::run(&args["report"])
+            } else if op == "update" {
                 crate::updates::run(&args["report"], false)
             } else if op == "guard" {
                 crate::guard::run(&args["report"], false)

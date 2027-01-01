@@ -1,4 +1,5 @@
 //! Stateless advice only. The caller owns discovery, permissions and dispatch.
+use crate::calibration::{Calibration, Route};
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 
@@ -87,7 +88,7 @@ pub fn advise(args: &Value) -> Result<Value> {
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-const ROLES: [&str; 11] = [
+pub(crate) const ROLES: [&str; 11] = [
     "research",
     "planning",
     "architecture",
@@ -100,7 +101,7 @@ const ROLES: [&str; 11] = [
     "replanning",
     "documentation",
 ];
-const EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
+pub(crate) const EFFORTS: [&str; 5] = ["minimal", "low", "medium", "high", "xhigh"];
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields, default)]
@@ -168,11 +169,15 @@ fn resolve(args: &Value) -> Result<Value> {
         "invalid profile"
     );
     let role = args.get("role").map_or(Some("all"), Value::as_str);
+    let calibration = args
+        .get("calibration")
+        .map(Calibration::parse)
+        .transpose()?;
     let mut results = json!({});
     for name in ROLES {
         if role == Some("all") || role == Some(name) {
             let rule = policy.get(name).cloned().unwrap_or_default();
-            let result = select(args, name, &rule)?;
+            let result = select(args, name, &rule, calibration.as_ref())?;
             if role != Some("all") {
                 return Ok(result);
             }
@@ -197,7 +202,35 @@ fn rating(model: &Value, skill: &str) -> u64 {
         .unwrap_or(fallback)
 }
 
-fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
+struct Candidate<'a> {
+    id: &'a str,
+    version: Option<&'a str>,
+    catalog_tier: Option<u64>,
+    level: u64,
+    cost: u64,
+    latency: u64,
+    score: (u64, u64, u64),
+    reuse: bool,
+    effort: Option<usize>,
+    supported_efforts: Option<&'a [Value]>,
+}
+
+impl<'a> Candidate<'a> {
+    fn route(&self, effort: usize) -> Option<Route<'a>> {
+        Some(Route {
+            model: self.id,
+            version: self.version?,
+            effort: EFFORTS[effort],
+        })
+    }
+}
+
+fn select<'a>(
+    args: &'a Value,
+    role: &'a str,
+    rule: &Rule,
+    calibration: Option<&Calibration<'a>>,
+) -> Result<Value> {
     let task = &args["task"];
     let hard = task["risk"] == "high" || task["risk"].as_u64().unwrap_or(0) >= 4;
     let uncertain = task["ambiguity"] == "high" || task["uncertainty"].as_u64().unwrap_or(0) >= 4;
@@ -346,18 +379,18 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
                 continue;
             }
         }
-        let efforts = m.get("reasoning_efforts").unwrap_or(&m["reasoning"]);
-        let chosen = efforts
+        let supported_efforts = m
+            .get("reasoning_efforts")
+            .unwrap_or(&m["reasoning"])
             .as_array()
             .filter(|_| runtime["reasoning_control"] != false)
-            .and_then(|options| {
-                EFFORTS
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| rule.reasoning.is_none() || *i >= effort)
-                    .filter(|(_, v)| options.iter().any(|o| o == **v))
-                    .min_by_key(|(i, _)| (i.abs_diff(effort), *i < effort))
-            });
+            .map(Vec::as_slice);
+        let chosen = supported_efforts.and_then(|options| {
+            (0..EFFORTS.len())
+                .filter(|i| rule.reasoning.is_none() || *i >= effort)
+                .filter(|i| options.iter().any(|o| o == EFFORTS[*i]))
+                .min_by_key(|i| (i.abs_diff(effort), *i < effort))
+        });
         if rule.reasoning.is_some() && chosen.is_none() {
             rejected[id] = json!("reasoning");
             continue;
@@ -371,23 +404,87 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
             Some("economy") => (cost, level, latency),
             _ => (cost.saturating_add(latency), level, cost),
         };
-        candidates.push((
-            (preferred != Some(id), score, !reuse, id),
-            chosen.map(|(_, v)| *v),
-        ));
+        candidates.push(Candidate {
+            id,
+            version: m["version"].as_str(),
+            catalog_tier: m["tier"].as_u64(),
+            level,
+            cost,
+            latency,
+            score,
+            reuse,
+            effort: chosen,
+            supported_efforts,
+        });
     }
-    candidates.sort();
-    for ((_, _, _, id), _) in candidates.iter().skip(1) {
-        rejected[*id] = json!("lower_rank");
-    }
-    out["rejected"] = rejected;
-    if let Some(((_, _, _, id), reasoning)) = candidates.into_iter().next() {
+    candidates.sort_by_key(|candidate| {
+        (
+            preferred != Some(candidate.id),
+            candidate.score,
+            !candidate.reuse,
+            candidate.id,
+        )
+    });
+    if let Some(baseline) = candidates.first() {
+        let calibrated = calibration
+            .filter(|_| {
+                forced.is_none() && preferred.is_none() && !hard && !uncertain && failures == 0
+            })
+            .and_then(|history| {
+                let domain = task["domain"].as_str()?;
+                let baseline_effort = baseline.effort?;
+                let prior = baseline.route(baseline_effort)?;
+                let minimum = if rule.reasoning.is_some() {
+                    baseline_effort
+                } else {
+                    effort
+                };
+                let alternatives = candidates
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, candidate)| {
+                        candidate.level == baseline.level
+                            && match (candidate.catalog_tier, baseline.catalog_tier) {
+                                (Some(candidate_tier), Some(baseline_tier)) => {
+                                    candidate_tier <= baseline_tier
+                                }
+                                (None, None) => true,
+                                _ => false,
+                            }
+                            && candidate.cost <= baseline.cost
+                            && candidate.latency <= baseline.latency
+                            && (!baseline.reuse || candidate.reuse)
+                    })
+                    .flat_map(|(index, candidate)| {
+                        (minimum..=baseline_effort).rev().filter_map(move |effort| {
+                            let options = candidate.supported_efforts?;
+                            if !options.iter().any(|value| value == EFFORTS[effort]) {
+                                return None;
+                            }
+                            Some((index, candidate.route(effort)?))
+                        })
+                    });
+                history.choose(role, domain, prior, alternatives)
+            });
+        let (selected, reasoning) = if let Some((index, reasoning, evidence)) = calibrated {
+            out["calibration"] = evidence;
+            out["reason"] = json!("historical_calibration");
+            (index, Some(reasoning))
+        } else {
+            out["reason"] = json!("capability_match");
+            (0, baseline.effort.map(|effort| EFFORTS[effort]))
+        };
+        for (index, candidate) in candidates.iter().enumerate() {
+            if index != selected {
+                rejected[candidate.id] = json!("lower_rank");
+            }
+        }
+        let id = candidates[selected].id;
         out["fallback"] = json!(preferred.is_some_and(|v| v != id));
         out["cross_model"] = json!(independent && current.is_some_and(|v| v != id));
         out["model"] = json!(id);
         out["reasoning"] = json!(reasoning);
         out["outcome"] = json!("recommend");
-        out["reason"] = json!("capability_match");
         if current.is_some() && current != Some(id) && runtime["delegation"] == true {
             out["mode"] = json!("delegate")
         }
@@ -398,5 +495,6 @@ fn select(args: &Value, role: &str, rule: &Rule) -> Result<Value> {
             "no_suitable_model"
         });
     }
+    out["rejected"] = rejected;
     Ok(out)
 }

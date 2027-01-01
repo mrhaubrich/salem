@@ -94,6 +94,9 @@ impl State {
             fields.remove(k);
         }
         request["task"] = self.context(&id)?;
+        if request.get("calibration").is_some() {
+            request["task"]["domain"] = class["signals"]["domain"].clone();
+        }
         if class["class"] == "critical" {
             request["task"]["risk"] = json!(5);
         }
