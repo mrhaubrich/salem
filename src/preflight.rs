@@ -103,6 +103,14 @@ impl State {
         if request.get("role").is_none() {
             request["role"] = json!("all");
         }
+        let budget = crate::budget::Budget::resolve(args)?;
+        let recipe = self.recipe(base, &id);
+        if let Some(b) = budget {
+            result["budget"] = json!(b);
+        }
+        if budget.is_some() || class["class"] == "critical" {
+            result["recipe"] = json!({"ready":recipe.is_some(),"required":class["class"]=="critical","pin":recipe.as_ref().map(|v|&v["pin"])});
+        }
         let fingerprint = key(json!([env!("CARGO_PKG_VERSION"), result, request]));
         result["revision"] = json!(self.revision);
         result["fingerprint"] = json!(fingerprint);
@@ -110,7 +118,8 @@ impl State {
             result["unchanged"] = json!(true);
             return Ok(result);
         }
-        result["routing"] = crate::routing::advise(&request)?;
+        result["routing"] =
+            crate::routing::advise_prepared(&request, recipe.is_some() && eligible)?;
         result["acceptance"] = json!(task.acceptance);
         result["constraints"] = json!(task.constraints);
         result["ancestors"] = request["task"]["ancestors"].clone();

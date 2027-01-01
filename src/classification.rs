@@ -122,12 +122,13 @@ impl State {
         };
         if result["interpretation_needed"] == true {
             let catalog = args.get("refreshed_catalog").unwrap_or(&args["catalog"]);
-            result["lightweight"] = lightweight(catalog);
+            result["lightweight"] = lightweight(catalog, args);
         }
         result
     }
 }
-fn lightweight(catalog: &Value) -> Value {
+fn lightweight(catalog: &Value, args: &Value) -> Value {
+    let limited = !matches!(crate::budget::Budget::resolve(args), Ok(None));
     let mut options = Vec::new();
     let openai = |s: &Value| {
         s.as_str()
@@ -138,6 +139,24 @@ fn lightweight(catalog: &Value) -> Value {
             let Some(id) = m["id"].as_str().filter(|s| !s.trim().is_empty()) else {
                 continue;
             };
+            if limited
+                && (crate::budget::band(catalog, m) != Some(0)
+                    || args["runtime"]["reasoning_control"] == false
+                    || !m
+                        .get("reasoning_efforts")
+                        .unwrap_or(&m["reasoning"])
+                        .as_array()
+                        .is_some_and(|opts| {
+                            opts.iter().any(|v| {
+                                matches!(v.as_str(), Some("low" | "medium" | "high" | "xhigh"))
+                            })
+                        })
+                    || (args["runtime"]["switching"] == false
+                        && args["runtime"]["current_model"] != id)
+                    || (args["override"].get("model").is_some() && args["override"]["model"] != id))
+            {
+                continue;
+            }
             if m["available"] != true
                 || ["paid", "requires_approval"]
                     .iter()
@@ -146,10 +165,11 @@ fn lightweight(catalog: &Value) -> Value {
                 continue;
             }
             let tier = m["tier"].as_u64().unwrap_or(0);
-            if (openai(&catalog["provider"])
-                || openai(&m["provider"])
-                || id.eq_ignore_ascii_case("terra")
-                || id.eq_ignore_ascii_case("astra"))
+            if !limited
+                && (openai(&catalog["provider"])
+                    || openai(&m["provider"])
+                    || id.eq_ignore_ascii_case("terra")
+                    || id.eq_ignore_ascii_case("astra"))
                 && !m["tier_name"]
                     .as_str()
                     .unwrap_or(id)

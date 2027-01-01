@@ -75,6 +75,14 @@ impl State {
             "task".into()
         };
         let point = json!({"id":id,"slot":slot,"revision":self.revision,"contract":self.contract_key(&id)?,"source":self.source_key(base,&id).ok(),"deliveries":self.deliveries(&id),"step":self.progress.get(&id)});
+        let mut point = point;
+        if slot == "planning"
+            && args["output"]["plan"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("recipe/v1 "))
+        {
+            point["recipe_source"] = json!(self.recipe_source(base, &id)?);
+        }
         self.restore_point(&point)?;
         Ok(point)
     }
@@ -103,10 +111,13 @@ impl State {
                 .and_then(|p| p["revision"].as_u64())
                 .unwrap_or(0);
             for (slot, p) in slots {
-                let valid = source.is_some()
-                    && p["source"] == json!(source)
-                    && p["contract"] == contract
-                    && !self.pending_review(id);
+                let current = if slot == "planning" && p.get("recipe_source").is_some() {
+                    self.recipe_source(base, id)
+                        .is_ok_and(|key| p["recipe_source"] == key)
+                } else {
+                    source.is_some() && p["source"] == json!(source)
+                };
+                let valid = current && p["contract"] == contract && !self.pending_review(id);
                 let group_valid = valid && p["deliveries"] == releases;
                 if !group_valid
                     && (p["revision"].as_u64().unwrap_or_default() >= task_revision

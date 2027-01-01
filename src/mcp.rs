@@ -86,6 +86,7 @@ fn tools() -> Vec<Value> {
             for field in ["task","catalog","refreshed_catalog","preferences","override","failures","runtime"] {
                 props[field]=json!({"type":"object"});
             }
+            props["budget"]=json!({"type":"string","enum":["strict","guided","flexible"]});
             props["calibration"]=json!({"type":"object"});
             props["role"]=json!({"type":"string"});
             props["profile"]=json!({"type":"string","enum":["balanced","economy","quality","performance"]});

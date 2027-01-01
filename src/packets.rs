@@ -103,6 +103,25 @@ impl State {
             }
             _ => packet["steps"] = json!(task.steps),
         }
+        if role == "planning" {
+            packet["recipe_pin"] = json!(self.recipe_pin(base, id).ok());
+        }
+        if matches!(role, "implementation" | "test_implementation") {
+            if let Some(h) = packet["working"]
+                .get_mut("handoffs")
+                .and_then(Value::as_object_mut)
+            {
+                if h.get("planning").unwrap_or(&Value::Null)["plan"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("recipe/v1 "))
+                {
+                    h.remove("planning");
+                }
+            }
+            if let Some(recipe) = self.recipe(base, id) {
+                packet["recipe"] = recipe;
+            }
+        }
         Ok(packet)
     }
 }

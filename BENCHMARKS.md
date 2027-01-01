@@ -94,3 +94,12 @@ pipeline, 66.05 packets and 71.52 with guard status. These debug-build
 measurements show overhead for this small workload. Model tokens, costs,
 actual provider latency and visual fidelity were unmeasured. No production
 savings or default routing change is established.
+
+## 1.1 budget rehearsal
+
+After a locked build run `python3 tests/budget_e2e.py`. It pairs legacy and
+guided CLI/MCP sessions for an algorithm, a routine edit and a blocked reviewer.
+Timing includes fresh process startup and assertions. The fixture does not call
+models or estimate model quality, cost, rework or tokens. Use benchmark-report
+with actual host measurements covering planning, execution and unsuccessful
+attempts before drawing conclusions about savings.

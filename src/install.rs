@@ -93,7 +93,7 @@ pub fn skill(base: &Path, remove: bool) -> Result<Value> {
 
 // The bundled reference makes both directions deterministic even offline.
 // Never infer stock ownership from a filename or front matter alone.
-const PREVIOUS: &[u8] = include_bytes!("skill-0.20.md");
+const PREVIOUS: &[u8] = include_bytes!("skill-1.0.md");
 
 pub fn transition(base: &Path, rollback: bool) -> Result<Value> {
     ensure!(base.is_absolute(), "absolute skills directory required");
@@ -123,7 +123,7 @@ pub fn transition(base: &Path, rollback: bool) -> Result<Value> {
     if !rollback && current == SKILL {
         return skill(base, false);
     }
-    let marker = dir.join(".salem-upgraded-0.20");
+    let marker = dir.join(".salem-upgraded-1.0");
     if rollback {
         if !marker.try_exists()? {
             return Ok(json!({"action":"unchanged","path":file}));

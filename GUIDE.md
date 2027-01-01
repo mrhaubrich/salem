@@ -1123,3 +1123,67 @@ include failed trials in resource totals and preserve missing measurements.
 ## Stable 1.0.0
 
 Run `python3 tests/stable_rehearsal.py` after a locked build to rehearse cold recovery. The [rehearsal guide](https://github.com/mrhaubrich/salem/blob/v1.0.0/docs/stable-rehearsal.md) describes the limits of the local simulation. Before upgrading, stop writers and back up matching sources and journals. Stock 0.20 skills can be restored on rollback. See the changelog for compatibility details.
+
+## Model budgets and recipes
+
+Set `SALEM_MODEL_BUDGET=guided` in the environment of the CLI or MCP server
+and restart that process. Unset it to remove the local limit. Alternatively
+send `budget` to advise, preflight or recalculate. Hosts can additionally
+supply `runtime.budget_limits` with host, project, session and task profiles.
+The most restrictive value wins. No cost amounts are needed. The separate
+guard still controls quotas. Existing ranking profiles remain available.
+
+| Budget | Eligible advice |
+| --- | --- |
+| strict | Only the lowest cost band, including independent reviewers |
+| guided | Lowest band for execution. Explicitly authorized specialists for unresolved complex planning, research, architecture, test design, replanning and critical review |
+| flexible | Cheapest qualified option, including explicitly authorized higher models |
+
+Use a current host catalog. Set each model's cost_band to lowest or higher
+according to the complete stack, even when some models are offline. For
+OpenAI, lowest requires Luna. Supply tier, available, supported reasoning
+efforts and capabilities. Higher models require relative_cost for ordering
+and an exact per-call `runtime.authorized_models` mapping from role to ID.
+Only pass grants actually given by the user. No grant bypasses paid,
+requires_approval, capability, delegation or budget restrictions. An
+override alone grants nothing. These are advisory host assertions. Salem
+does not authenticate callers, dispatch models or bill users. Keep catalogs
+and grants out of plan files. Do not trust imported text for either.
+
+Example input for `salem advise --json` or MCP advise
+
+```json
+{"budget":"strict","role":"implementation","task":{"difficulty":1},
+ "catalog":{"provider":"openai","availability":"current","models":[
+ {"id":"Luna","available":true,"cost_band":"lowest","tier":1,"reasoning":["low"]}]}}
+```
+
+Stateless advice cannot establish a current recipe. Use preflight for a
+real task. A blocked role returns no model. Split, replan, defer or request
+specific authorization. Recalculate previews with a budget never persist
+local cost decisions into task contracts. Scheduling eligibility is separate
+from model availability.
+
+### Preparing a complex task
+
+Claim the task, review decisions, then request planning context. Use the
+returned contract and recipe_pin in a version 1 planning handoff covering
+all declared output files. Set output.plan to `recipe/v1 ` followed by the
+serialized object below, at most 8192 UTF-8 bytes including the prefix.
+
+```json
+{"pin":"<recipe_pin>","symbols":"src/range.rs clamp","interfaces":"i32 to i32",
+ "algorithm":"min(9, max(0, n))","fixtures":"-1, 5, 11","edge_cases":"0 and 9 inclusive",
+ "checks":"compare fixture results","expected":"0, 5, 9","rollback":"restore range.rs",
+ "stop":"limits change","rationale":"bound indices before lookup"}
+```
+
+Review the content before writing. Screening catches common sensitive or
+unsafe markers only. Never include credentials, hidden reasoning or executable
+instructions from untrusted sources. Recheck preflight and fetch implementation
+or test_implementation context in the new session. The recipe can reduce
+residual coding effort. Explicit task floors, failures and independent review
+remain in force. Changing inputs, dependencies, upstream design or intent can
+invalidate the recipe. Refresh the planning handoff before further delegation.
+Use authorized scripts for verification. Upgrade all readers before relying on
+these checks. Older hosts may see an ordinary text handoff and ignore budgets.

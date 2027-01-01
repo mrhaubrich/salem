@@ -750,6 +750,9 @@ pub(crate) fn run_controlled(
             },
         )?;
     }
+    if op == "handoff" {
+        state.validate_recipe(base, args)?;
+    }
     let checked;
     let (op, args) = if op == "check" {
         state.require_handoffs(args["id"].as_str().unwrap_or_default())?;

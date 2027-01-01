@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 1.1.0
+
+- Restrict model advice by qualitative budget across CLI, MCP, preflight and bulk previews. Preserve unconfigured routing and independent review.
+- Carry bounded implementation recipes across sessions with source, prerequisite and intent checks. Upgrade all advising clients before relying on budget enforcement.
+- Back up matching sources and journal before upgrading. Stock 1.0 skills support guarded rollback.
+
 ## 1.0.0
 
 - Establish the stable CLI, MCP and portable journal workflow. Add a cold-session recovery rehearsal and release artifact audit.

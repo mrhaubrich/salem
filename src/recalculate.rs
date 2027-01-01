@@ -2,6 +2,7 @@
 use super::*;
 impl State {
     pub(crate) fn recalculate(&self, base: &std::path::Path, args: &Value) -> Result<Value> {
+        let budget = crate::budget::Budget::resolve(args)?;
         let ids: Option<Vec<String>> = args
             .get("ids")
             .map(|v| serde_json::from_value(v.clone()))
@@ -53,7 +54,14 @@ impl State {
             if class["class"] == "critical" {
                 request["task"]["risk"] = json!(5);
             }
-            let routing = crate::routing::advise(&request)?;
+            let routing = if budget.is_some() {
+                let mut a = args.clone();
+                a["id"] = json!(id);
+                a["role"] = json!("all");
+                self.preflight(base, &a, false)?["routing"].clone()
+            } else {
+                crate::routing::advise(&request)?
+            };
             let mut task = json!(t);
             let mut selected = json!({});
             for wave in pipeline["waves"].as_array().unwrap() {
@@ -61,7 +69,8 @@ impl State {
                     let name = role.as_str().unwrap();
                     let advice = &routing["roles"][name];
                     selected[name] = advice.clone();
-                    if t.routing.contains_key(name)
+                    if budget.is_some()
+                        || t.routing.contains_key(name)
                         || advice["tier"] == 0
                         || advice["escalated"] == true
                     {

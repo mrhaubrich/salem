@@ -1,7 +1,7 @@
 #!/bin/sh
 # Download a pinned Salem release, or use an already downloaded release directory.
 set -eu
-version=1.0.0
+version=1.1.0
 repo=mrhaubrich/salem
 rollback=0
 confirm_stopped=0

@@ -4,10 +4,16 @@ use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 
 pub fn advise(args: &Value) -> Result<Value> {
+    advise_prepared(args, false)
+}
+pub(crate) fn advise_prepared(args: &Value, prepared: bool) -> Result<Value> {
     let task = &args["task"];
     ensure!(task.is_object(), "task object required");
-    if args.get("role").is_some() || task.get("routing").is_some() {
-        return resolve(args);
+    if crate::budget::Budget::resolve(args)?.is_some()
+        || args.get("role").is_some()
+        || task.get("routing").is_some()
+    {
+        return resolve(args, prepared);
     }
     let high = task["risk"] == "high" || task["risk"].as_u64().unwrap_or(0) >= 4;
     let difficulty = task["difficulty"].as_u64().unwrap_or(3);
@@ -142,7 +148,7 @@ pub fn validate(policy: &Policy) -> Result<()> {
     Ok(())
 }
 
-fn resolve(args: &Value) -> Result<Value> {
+fn resolve(args: &Value, prepared: bool) -> Result<Value> {
     let task = &args["task"];
     let policy: Policy = serde_json::from_value(task.get("routing").cloned().unwrap_or(json!({})))?;
     validate(&policy)?;
@@ -177,7 +183,7 @@ fn resolve(args: &Value) -> Result<Value> {
     for name in ROLES {
         if role == Some("all") || role == Some(name) {
             let rule = policy.get(name).cloned().unwrap_or_default();
-            let result = select(args, name, &rule, calibration.as_ref())?;
+            let result = select(args, name, &rule, calibration.as_ref(), prepared)?;
             if role != Some("all") {
                 return Ok(result);
             }
@@ -206,6 +212,7 @@ struct Candidate<'a> {
     id: &'a str,
     version: Option<&'a str>,
     catalog_tier: Option<u64>,
+    band: Option<u64>,
     level: u64,
     cost: u64,
     latency: u64,
@@ -230,6 +237,7 @@ fn select<'a>(
     role: &'a str,
     rule: &Rule,
     calibration: Option<&Calibration<'a>>,
+    prepared: bool,
 ) -> Result<Value> {
     let task = &args["task"];
     let hard = task["risk"] == "high" || task["risk"].as_u64().unwrap_or(0) >= 4;
@@ -241,6 +249,14 @@ fn select<'a>(
         "test_design" => "testing",
         _ => role,
     };
+    let budget = crate::budget::Budget::resolve(args)?;
+    let execution = matches!(role, "implementation" | "test_implementation");
+    let complex = hard || uncertain || d >= 4 || task["failed_checks"].as_u64().unwrap_or(0) > 0;
+    let specialist = budget.is_some_and(|b| {
+        b.allows_specialist(role, hard || uncertain)
+            && (b == crate::budget::Budget::Flexible || role == "review" || (complex && !prepared))
+    });
+    let reduced = execution && prepared && budget.is_some();
     let base = match role {
         "documentation" | "test_implementation" => d.div_ceil(3),
         "implementation" | "research" => (d - 1).max(1),
@@ -275,8 +291,8 @@ fn select<'a>(
     let tier = (rule
         .tier
         .map(u64::from)
-        .unwrap_or(base)
-        .max(floor)
+        .unwrap_or(if reduced { 1 } else { base })
+        .max(if reduced { 0 } else { floor })
         .max(u64::from(needs_agent))
         + failures)
         .min(5);
@@ -292,6 +308,14 @@ fn select<'a>(
         "outcome":"abstain","mode":if independent{"delegate"}else{"inline"},
         "activation":if matches!(role,"debugging"|"replanning"){"on_demand"}else{"as_needed"},
         "context_tokens":rule.context_tokens,"escalated":failures>0,"capabilities":rule.capabilities});
+    if let Some(b) = budget {
+        out["budget"] = json!({"effective":b,"higher_allowed":specialist,"prepared":prepared,
+        "next_if_blocked":["split","replan","defer","request_approval"]});
+        if complex && execution && !prepared {
+            out["reason"] = json!("current_recipe_required");
+            return Ok(out);
+        }
+    }
     if tier == 0 {
         out["mode"] = json!("deterministic");
         out["outcome"] = json!("run_checks");
@@ -322,6 +346,20 @@ fn select<'a>(
         };
         ensure!(ids.insert(id), "duplicate model id");
         let level = rating(m, skill);
+        if budget.is_some() {
+            let Some(band) = crate::budget::band(catalog, m) else {
+                rejected[id] = json!("unknown_cost_band");
+                continue;
+            };
+            if band > 0
+                && (!specialist
+                    || runtime["authorized_models"][role] != id
+                    || m["relative_cost"].as_u64().is_none())
+            {
+                rejected[id] = json!("budget_or_authorization");
+                continue;
+            }
+        }
         if independent && runtime["cross_model_review"] == true && current == Some(id) {
             rejected[id] = json!("same_model");
             continue;
@@ -387,11 +425,11 @@ fn select<'a>(
             .map(Vec::as_slice);
         let chosen = supported_efforts.and_then(|options| {
             (0..EFFORTS.len())
-                .filter(|i| rule.reasoning.is_none() || *i >= effort)
+                .filter(|i| (budget.is_none() && rule.reasoning.is_none()) || *i >= effort)
                 .filter(|i| options.iter().any(|o| o == EFFORTS[*i]))
                 .min_by_key(|i| (i.abs_diff(effort), *i < effort))
         });
-        if rule.reasoning.is_some() && chosen.is_none() {
+        if (rule.reasoning.is_some() || budget.is_some()) && chosen.is_none() {
             rejected[id] = json!("reasoning");
             continue;
         }
@@ -407,6 +445,7 @@ fn select<'a>(
         candidates.push(Candidate {
             id,
             version: m["version"].as_str(),
+            band: crate::budget::band(catalog, m),
             catalog_tier: m["tier"].as_u64(),
             level,
             cost,
@@ -419,6 +458,7 @@ fn select<'a>(
     }
     candidates.sort_by_key(|candidate| {
         (
+            budget.map(|_| (candidate.band, candidate.cost)),
             preferred != Some(candidate.id),
             candidate.score,
             !candidate.reuse,
@@ -443,7 +483,8 @@ fn select<'a>(
                     .iter()
                     .enumerate()
                     .filter(|(_, candidate)| {
-                        candidate.level == baseline.level
+                        (budget.is_none() || candidate.id == baseline.id)
+                            && candidate.level == baseline.level
                             && match (candidate.catalog_tier, baseline.catalog_tier) {
                                 (Some(candidate_tier), Some(baseline_tier)) => {
                                     candidate_tier <= baseline_tier

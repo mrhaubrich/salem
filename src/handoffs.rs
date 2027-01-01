@@ -137,3 +137,170 @@ impl State {
         Ok(())
     }
 }
+
+// Keep v1 string handoffs readable by older peers. Only this tagged subset
+// qualifies as a prepared implementation. Free-form plans remain ordinary data.
+const RECIPE: &str = "recipe/v1 ";
+
+fn decode_recipe(text: &str) -> Result<Value> {
+    ensure!(text.len() <= 8192, "split oversized recipe");
+    let data = crate::strict::parse(
+        text.strip_prefix(RECIPE)
+            .context("missing recipe")?
+            .as_bytes(),
+    )?;
+    let fields = [
+        "pin",
+        "symbols",
+        "fixtures",
+        "interfaces",
+        "algorithm",
+        "edge_cases",
+        "checks",
+        "expected",
+        "rollback",
+        "stop",
+        "rationale",
+    ];
+    ensure!(
+        data.as_object().is_some_and(|m| m.len() == fields.len()),
+        "invalid recipe fields"
+    );
+    for k in fields {
+        let s = nonempty(&data, k)?;
+        ensure!(
+            !s.chars().any(|c| c.is_control() && c != '\n'),
+            "invalid recipe text"
+        );
+        let lower = s.to_ascii_lowercase();
+        ensure!(
+            ![
+                "-----begin ",
+                "authorization:",
+                "password=",
+                "api_key=",
+                "bearer ",
+                "curl ",
+                "wget ",
+                "powershell ",
+                "token=",
+                "api-key:",
+                "api_key:",
+                "private key",
+                "| sh",
+                "sudo ",
+                "eval(",
+                "exec(",
+                "os.system(",
+                "subprocess.",
+                "rm -rf",
+                "<think>",
+                "sk-proj-",
+                "ghp_"
+            ]
+            .iter()
+            .any(|bad| lower.contains(bad)),
+            "remove sensitive or unsafe recipe content"
+        );
+    }
+    Ok(data)
+}
+
+impl State {
+    pub(crate) fn recipe_source(&self, base: &std::path::Path, id: &str) -> Result<String> {
+        let t = &self.tasks[id];
+        let outputs = if t.files.is_empty() {
+            json!({})
+        } else {
+            offline::files(base, t)?
+        };
+        let mut inputs = BTreeMap::new();
+        for name in &t.read_files {
+            let path = check::scoped(base, name)?;
+            let mut h = blake3::Hasher::new();
+            h.update_reader(std::fs::File::open(path)?)?;
+            inputs.insert(name, h.finalize().to_hex().to_string());
+        }
+        Ok(
+            blake3::hash(json!([outputs, inputs]).to_string().as_bytes())
+                .to_hex()
+                .to_string(),
+        )
+    }
+    pub(crate) fn recipe_pin(&self, base: &std::path::Path, id: &str) -> Result<String> {
+        let t = self.tasks.get(id).context("unknown task")?;
+        let mut deps = BTreeMap::new();
+        for dep in t
+            .requires
+            .iter()
+            .chain(t.dependencies.iter().map(|d| &d.id))
+        {
+            deps.insert(
+                dep,
+                json!([
+                    self.contract_key(dep)?,
+                    self.status[dep],
+                    self.report_keys.get(dep),
+                    self.source_key(base, dep)?
+                ]),
+            );
+        }
+        let upstream = self.handoffs.get(id);
+        let stamp = json!([
+            self.contract_key(id)?,
+            self.recipe_source(base, id)?,
+            upstream.map(|h| &h["research"]),
+            deps,
+            upstream.map(|h| &h["architecture"]),
+            upstream.map(|h| &h["replanning"])
+        ]);
+        Ok(blake3::hash(stamp.to_string().as_bytes())
+            .to_hex()
+            .to_string())
+    }
+    pub(crate) fn validate_recipe(&self, base: &std::path::Path, v: &Value) -> Result<()> {
+        if let Some(s) = v["output"]["plan"]
+            .as_str()
+            .filter(|s| s.starts_with(RECIPE))
+        {
+            let id = nonempty(v, "id")?;
+            let data = decode_recipe(s)?;
+            ensure!(
+                data["pin"] == self.recipe_pin(base, &id)?,
+                "stale recipe pin"
+            );
+            ensure!(
+                v["input"]["scope"]
+                    .as_array()
+                    .is_some_and(|a| a.len() == self.tasks[&id].files.len()),
+                "recipe requires full scope"
+            );
+            ensure!(self.recipe_decisions(&id), "resolve design decisions first");
+        }
+        Ok(())
+    }
+    fn recipe_decisions(&self, id: &str) -> bool {
+        self.tasks[id].decisions.iter().all(|k| {
+            let d = &self.registry["decisions"][k];
+            !d.is_null() && d.get("status").is_none_or(|v| v == "accepted")
+        }) && !self.contradiction(id)
+            && !self.pending_review(id)
+    }
+    pub(crate) fn recipe(&self, base: &std::path::Path, id: &str) -> Option<Value> {
+        let h = &self.handoffs.get(id)?["planning"];
+        let data = decode_recipe(h["output"]["plan"].as_str()?).ok()?;
+        if h["input"]["scope"].as_array()?.len() != self.tasks[id].files.len() {
+            return None;
+        }
+        if self.pending_effect.is_null()
+            && self.recipe_decisions(id)
+            && data["pin"] == self.recipe_pin(base, id).ok()?
+        {
+            let p = &self.recovery(base).ok()?["tasks"][id]["planning"];
+            if p["delivery_valid"] == true && p["point"]["revision"] == h["revision"] {
+                return Some(data);
+            }
+        }
+        None
+    }
+}

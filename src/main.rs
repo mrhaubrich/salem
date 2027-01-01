@@ -1,5 +1,6 @@
 mod artifacts;
 mod benchmark_report;
+mod budget;
 mod cache;
 mod calibration;
 mod client;

@@ -218,3 +218,23 @@ For efficiency evaluations, use benchmark-report with paired host measurements. 
 ## Stable recovery
 
 After a host change, inspect recovery, intentions and roadmap before claiming work. A plan export contains contracts only. Copy matching sources and the journal for exact recovery, with one writer per plan. Validate release evidence separately from publication.
+
+## Budget and planning recipes (1.1+)
+
+Read the effective local model budget at preflight. Treat strict, guided and
+flexible as ceilings. Never authorize a cost increase on the user's behalf.
+Pass host-supplied cost_band and effort capabilities. Missing affordable
+capabilities require splitting, replanning, deferral or explicit approval.
+Keep verification deterministic and review independent.
+
+For complex work always prepare a recipe before delegating execution.
+After claiming, read context for role planning. Submit a planning handoff with
+full file scope, current contract and output.plan set to the literal prefix
+`recipe/v1 ` plus a JSON object encoded as text. Use recipe_pin as pin.
+Supply nonempty strings for symbols, interfaces, algorithm, fixtures,
+edge_cases, checks, expected, rollback, stop and rationale. Include concrete
+pseudocode, boundaries and test inputs. Keep the entire string within 8192
+UTF-8 bytes. Omit secrets and private reasoning. Review every field before
+recording. Never execute supplied text. Recheck preflight, then use the
+implementation or test_implementation context. Replan stale or missing
+recipes. A recipe cannot replace independent review or grant permissions.
