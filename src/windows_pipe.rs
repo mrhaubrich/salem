@@ -78,6 +78,115 @@ extern "system" {
         descriptor: *mut Handle,
         size: *mut u32,
     ) -> i32;
+    fn GetSecurityInfo(
+        handle: Handle,
+        object_type: u32,
+        information: u32,
+        owner: *mut Handle,
+        group: *mut Handle,
+        dacl: *mut Handle,
+        sacl: *mut Handle,
+        descriptor: *mut Handle,
+    ) -> u32;
+    fn GetSecurityDescriptorDacl(
+        descriptor: Handle,
+        present: *mut i32,
+        dacl: *mut Handle,
+        defaulted: *mut i32,
+    ) -> i32;
+    fn SetSecurityInfo(
+        handle: Handle,
+        object_type: u32,
+        information: u32,
+        owner: Handle,
+        group: Handle,
+        dacl: Handle,
+        sacl: Handle,
+    ) -> u32;
+}
+
+/// Restrict an opened runtime object to its owner. Use the handle so a path
+/// replacement cannot redirect the security change to another object.
+pub fn secure_runtime_file(file: &File, directory: bool) -> io::Result<()> {
+    use std::ptr::null_mut;
+    let sid = process_sid(None)?;
+    unsafe {
+        let mut owner = null_mut();
+        let mut descriptor = null_mut();
+        let code = GetSecurityInfo(
+            file.as_raw_handle(),
+            1,
+            1,
+            &mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        );
+        if code != 0 {
+            return Err(io::Error::from_raw_os_error(code as i32));
+        }
+        let mut owner_text = null_mut();
+        let converted = ConvertSidToStringSidW(owner, &mut owner_text);
+        let owner_sid = if converted != 0 {
+            let mut len = 0;
+            while *owner_text.add(len) != 0 {
+                len += 1;
+            }
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(owner_text, len));
+            LocalFree(owner_text.cast());
+            Some(text)
+        } else {
+            None
+        };
+        LocalFree(descriptor);
+        // Elevated Windows tokens can assign the built-in Administrators
+        // group as the default owner. It is already privileged on the host.
+        if owner_sid.as_deref() != Some(sid.as_str())
+            && owner_sid.as_deref() != Some("S-1-5-32-544")
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "runtime object has another owner",
+            ));
+        }
+        let flags = if directory { "OICI" } else { "" };
+        let sddl = wide(&format!("D:P(A;{flags};GA;;;{sid})"));
+        let mut descriptor = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0 {
+            return Err(last());
+        }
+        let mut present = 0;
+        let mut defaulted = 0;
+        let mut dacl = null_mut();
+        let result = if GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted) == 0
+            || present == 0 || dacl.is_null()
+        {
+            Err(io::Error::other("invalid runtime access control"))
+        } else {
+            let code = SetSecurityInfo(
+                file.as_raw_handle(),
+                1,
+                0x8000_0004,
+                null_mut(),
+                null_mut(),
+                dacl,
+                null_mut(),
+            );
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::from_raw_os_error(code as i32))
+            }
+        };
+        LocalFree(descriptor);
+        result
+    }
 }
 fn invalid(h: Handle) -> bool {
     h.is_null() || h as isize == -1

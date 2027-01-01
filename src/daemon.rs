@@ -62,6 +62,19 @@ fn private_dir(path: &Path) -> Result<()> {
             "daemon directory must be private"
         );
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let directory = OpenOptions::new()
+            .access_mode(0x0006_0080) // READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES
+            .custom_flags(0x0220_0000) // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+            .open(path)?;
+        ensure!(
+            directory.metadata()?.file_attributes() & 0x400 == 0,
+            "unsafe daemon directory"
+        );
+        crate::windows_pipe::secure_runtime_file(&directory, true)?;
+    }
     Ok(())
 }
 fn open_private(path: &Path, create_new: bool) -> Result<File> {
@@ -89,6 +102,12 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.access_mode(0xC006_0000) // GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC
+            .custom_flags(0x0020_0000); // OPEN_REPARSE_POINT
+    }
     let file = o.open(path)?;
     #[cfg(unix)]
     {
@@ -98,6 +117,16 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
             meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
             "unsafe opened runtime file"
         );
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.is_file() && meta.file_attributes() & 0x400 == 0,
+            "unsafe opened runtime file"
+        );
+        crate::windows_pipe::secure_runtime_file(&file, false)?;
     }
     Ok(file)
 }

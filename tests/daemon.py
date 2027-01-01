@@ -177,6 +177,25 @@ with tempfile.TemporaryDirectory() as tmp:
         daemon("start", cwd=other, extra_env=trusted)
         try:
             endpoint_file, = runtime.glob("*/endpoint.json")
+            if os.name == "nt":
+                # Runtime objects must grant access only to the current user.
+                script = (
+                    "$a = Get-Acl -LiteralPath $env:SALEM_TEST_ACL_PATH; "
+                    "$s = @($a.GetAccessRules($true,$true,"
+                    "[System.Security.Principal.SecurityIdentifier]) | "
+                    "ForEach-Object { $_.IdentityReference.Value }); "
+                    "@{ protected=$a.AreAccessRulesProtected; sids=@($s); "
+                    "user=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value } "
+                    "| ConvertTo-Json -Compress"
+                )
+                for path in (endpoint_file.parent, endpoint_file,
+                             endpoint_file.parent / "daemon.lock"):
+                    result = subprocess.check_output(
+                        ["pwsh", "-NoProfile", "-Command", script], text=True,
+                        env=env | {"SALEM_TEST_ACL_PATH": str(path)})
+                    acl = json.loads(result)
+                    assert acl["protected"] and acl["sids"] and all(
+                        sid == acl["user"] for sid in acl["sids"]), acl
             endpoint = json.loads(endpoint_file.read_text())
             class PipeStream:
                 def __init__(self, name):
