@@ -166,53 +166,65 @@ fn send(s: &mut Stream, v: &Value) -> Result<()> {
     s.write_all(&data)?;
     Ok(())
 }
-fn receive(s: &mut Stream) -> Result<Value> {
-    let mut len = [0; 4];
-    s.read_exact(&mut len)?;
-    let n = u32::from_be_bytes(len) as usize;
-    ensure!(n <= MAX, "frame too large");
-    let mut data = vec![0; n];
-    s.read_exact(&mut data)?;
-    Ok(crate::strict::parse(&data)?)
-}
-// Poll cancellation while a remote operation is running. Preserve partial frames
-// across read timeouts, since TCP may split either the header or body.
-fn receive_controlled(s: &mut Stream, control: &crate::mcp::Control) -> Result<Value> {
-    s.set_read_timeout(Some(Duration::from_millis(100)))?;
-    fn read_part(s: &mut Stream, bytes: &mut [u8], control: &crate::mcp::Control) -> Result<()> {
-        let mut offset = 0;
-        let mut last_progress = Instant::now();
-        while offset < bytes.len() {
-            control.check()?;
-            match s.read(&mut bytes[offset..]) {
-                Ok(0) => bail!("daemon closed the connection"),
-                Ok(n) => {
-                    offset += n;
-                    last_progress = Instant::now();
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    ensure!(
-                        last_progress.elapsed() < TIMEOUT,
-                        "daemon response timed out; execution status may be unknown"
-                    );
-                }
-                Err(e) => return Err(e.into()),
-            }
+// Bound the entire frame, including a slowly delivered header.
+fn read_until(
+    s: &mut Stream,
+    bytes: &mut [u8],
+    deadline: Instant,
+    control: Option<&crate::mcp::Control>,
+) -> Result<()> {
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if let Some(c) = control {
+            c.check()?;
         }
-        Ok(())
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        ensure!(
+            !remaining.is_zero(),
+            "daemon frame timed out; execution status may be unknown"
+        );
+        s.set_read_timeout(Some(if control.is_some() {
+            remaining.min(Duration::from_millis(100))
+        } else {
+            remaining
+        }))?;
+        match s.read(&mut bytes[offset..]) {
+            Ok(0) => bail!("daemon closed the connection"),
+            Ok(n) => offset += n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(e.into()),
+        }
     }
+    Ok(())
+}
+
+fn receive_deadline(
+    s: &mut Stream,
+    timeout: Duration,
+    control: Option<&crate::mcp::Control>,
+) -> Result<Value> {
+    let deadline = Instant::now() + timeout;
     let mut len = [0; 4];
-    read_part(s, &mut len, control)?;
+    read_until(s, &mut len, deadline, control)?;
     let n = u32::from_be_bytes(len) as usize;
     ensure!(n <= MAX, "frame too large");
     let mut bytes = vec![0; n];
-    read_part(s, &mut bytes, control)?;
+    read_until(s, &mut bytes, deadline, control)?;
     Ok(crate::strict::parse(&bytes)?)
+}
+
+fn receive(s: &mut Stream) -> Result<Value> {
+    receive_deadline(s, TIMEOUT, None)
+}
+
+fn receive_controlled(s: &mut Stream, control: &crate::mcp::Control) -> Result<Value> {
+    receive_deadline(s, TIMEOUT, Some(control))
 }
 
 fn remote_control(stream: &Stream) -> Result<crate::mcp::Control> {
@@ -287,68 +299,76 @@ pub fn dispatch(op: &str, args: &Value, control: Option<&crate::mcp::Control>) -
         return crate::store::run_embedded(op, args, control);
     }
     let d = dir(&root()?)?;
-    // Probe without creating runtime files. Only fallback before sending a request.
-    let available = connect(&d);
-    match available {
-        Err(_) if mode == "auto" => crate::store::run_embedded(op, args, control),
-        Err(_) => bail!("daemon unavailable"),
-        Ok((mut stream, token)) => {
-            // Negotiate before dispatching any operation.
-            send(
-                &mut stream,
-                &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?,"args":{}}),
-            )?;
-            let hello = receive(&mut stream)?;
-            let compatible = hello["protocol"] == PROTOCOL
-                && hello["version"] == env!("CARGO_PKG_VERSION")
-                && hello["ok"] == true
-                && hello["result"]["environment"] == environment_fingerprint();
-            if !compatible {
-                if mode == "auto" {
-                    return crate::store::run_embedded(op, args, control);
-                }
-                bail!("incompatible daemon or runtime environment");
+    // Only a missing endpoint proves absence. Unsafe or malformed endpoints
+    // must never cause an embedded fallback.
+    match d.join("endpoint.json").symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if mode == "auto" {
+                return crate::store::run_embedded(op, args, control);
             }
-            if let Some(c) = control {
-                c.check()?;
-            }
-            send(
-                &mut stream,
-                &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":args,"controlled":control.is_some()}),
-            )?;
-            let reply = if let Some(c) = control {
-                let first = receive_controlled(&mut stream, c)?;
-                if first["kind"] == "commit" {
-                    let committed = c.commit();
-                    let ack = send(&mut stream, &json!({"commit":committed.is_ok()}));
-                    committed?;
-                    ack.context(
-                        "daemon commit acknowledgement failed; execution status may be unknown",
-                    )?;
-                    receive_controlled(&mut stream, c)
-                        .context("daemon response unavailable; execution status may be unknown")?
-                } else {
-                    first
-                }
-            } else {
-                receive(&mut stream)
-                    .context("daemon response unavailable; execution status may be unknown")?
-            };
-            ensure!(
-                reply["protocol"] == PROTOCOL && reply["version"] == env!("CARGO_PKG_VERSION"),
-                "incompatible response; execution status may be unknown"
-            );
-            if reply["ok"] != true {
-                bail!(
-                    "{}",
-                    reply["error"].as_str().unwrap_or("daemon operation failed")
-                );
-            }
-            if let Some(c) = control {
-                c.check()?;
-            }
-            Ok(reply["result"].clone())
+            bail!("daemon unavailable");
         }
+        Err(e) => return Err(e.into()),
+        Ok(_) => (),
+    }
+    let (mut stream, token) = connect(&d).context("daemon endpoint rejected or unavailable")?;
+    {
+        // Negotiate before dispatching any operation.
+        send(
+            &mut stream,
+            &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?,"args":{}}),
+        )?;
+        let hello = receive(&mut stream)?;
+        ensure!(hello["ok"] == true, "daemon handshake rejected");
+        let compatible = hello["protocol"] == PROTOCOL
+            && hello["version"] == env!("CARGO_PKG_VERSION")
+            && hello["ok"] == true
+            && hello["result"]["environment"] == environment_fingerprint();
+        if !compatible {
+            if mode == "auto" {
+                return crate::store::run_embedded(op, args, control);
+            }
+            bail!("incompatible daemon or runtime environment");
+        }
+        if let Some(c) = control {
+            c.check()?;
+        }
+        send(
+            &mut stream,
+            &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":args,"controlled":control.is_some()}),
+        )?;
+        let reply = if let Some(c) = control {
+            let first = receive_controlled(&mut stream, c)?;
+            if first["kind"] == "commit" {
+                let committed = c.commit();
+                let ack = send(&mut stream, &json!({"commit":committed.is_ok()}));
+                committed?;
+                ack.context(
+                    "daemon commit acknowledgement failed; execution status may be unknown",
+                )?;
+                receive_controlled(&mut stream, c)
+                    .context("daemon response unavailable; execution status may be unknown")?
+            } else {
+                first
+            }
+        } else {
+            receive(&mut stream)
+                .context("daemon response unavailable; execution status may be unknown")?
+        };
+        ensure!(
+            reply["protocol"] == PROTOCOL && reply["version"] == env!("CARGO_PKG_VERSION"),
+            "incompatible response; execution status may be unknown"
+        );
+        if reply["ok"] != true {
+            bail!(
+                "{}",
+                reply["error"].as_str().unwrap_or("daemon operation failed")
+            );
+        }
+        if let Some(c) = control {
+            c.check()?;
+        }
+        Ok(reply["result"].clone())
     }
 }
 fn response(result: Result<Value>) -> Value {
@@ -375,7 +395,7 @@ fn serve(
     s.set_write_timeout(Some(TIMEOUT))?;
     let mut authenticated = false;
     loop {
-        let req = match receive(&mut s) {
+        let req = match receive_deadline(&mut s, Duration::from_secs(2), None) {
             Ok(v) => v,
             Err(_) => return Ok(()),
         };
@@ -692,7 +712,7 @@ pub fn command(sub: &str) -> Result<Value> {
             Ok(control(&d, "_status").unwrap_or(json!({"available":false,"compatible":false})))
         }
         "doctor" => Ok(
-            json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":"loopback_token","storage":crate::daemon_diagnostics::storage()}),
+            json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":if cfg!(windows) { "named_pipe_sid" } else { "unix_socket_uid" },"storage":crate::daemon_diagnostics::storage()}),
         ),
         "logs" => {
             let mut s = String::new();
@@ -722,12 +742,35 @@ mod tests {
         }
         #[cfg(windows)]
         {
-            let name = format!(r"\\.\pipe\salem-test-{}", std::process::id());
+            static SERIAL: AtomicUsize = AtomicUsize::new(0);
+            let name = format!(
+                r"\\.\pipe\salem-test-{}-{}",
+                std::process::id(),
+                SERIAL.fetch_add(1, Ordering::SeqCst)
+            );
             let listener = local_transport::Listener::bind(&name).unwrap();
-            let client = Stream::connect(&name).unwrap();
+            let client = std::thread::spawn(move || Stream::connect(&name).unwrap());
             let (server, _) = listener.accept().unwrap();
-            (client, server)
+            (client.join().unwrap(), server)
         }
+    }
+
+    #[test]
+    fn slow_frame_has_an_absolute_deadline() {
+        let (mut client, mut server) = pair();
+        let writer = std::thread::spawn(move || {
+            for _ in 0..8 {
+                if client.write_all(&[0]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        });
+        let start = Instant::now();
+        assert!(receive_deadline(&mut server, Duration::from_millis(100), None).is_err());
+        assert!(start.elapsed() < Duration::from_secs(2));
+        drop(server);
+        writer.join().unwrap();
     }
 
     #[test]

@@ -1,6 +1,8 @@
 """Paired local workloads in disposable projects. No network or model calls."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
+import threading
 import os
 from pathlib import Path
 import statistics
@@ -50,9 +52,21 @@ with tempfile.TemporaryDirectory() as tmp:
             return None
 
     before = counters()
+    stop_monitor = threading.Event()
+    peak = []
+
+    def monitor():
+        while not stop_monitor.is_set():
+            sample = counters()
+            if sample is not None:
+                peak.append(sample["resident_kib"])
+            stop_monitor.wait(0.01)
+
+    watcher = threading.Thread(target=monitor, daemon=True)
+    watcher.start()
     try:
         for mode in ("embedded", "daemon"):
-            cold, warm, concurrent = [], [], []
+            cold, warm, concurrent, latency = [], [], [], []
             for _ in range(3):
                 # Only disposable cache files, with no outstanding requests.
                 for snapshot in (root / ".salem/cache").glob("*.sqlite3"):
@@ -62,7 +76,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 cold.append(time.perf_counter() - start)
                 start = time.perf_counter()
                 for _ in range(20):
+                    request_start = time.perf_counter()
                     call("status", mode=mode)
+                    latency.append(time.perf_counter() - request_start)
                 warm.append(time.perf_counter() - start)
                 start = time.perf_counter()
                 with ThreadPoolExecutor(max_workers=4) as pool:
@@ -70,11 +86,16 @@ with tempfile.TemporaryDirectory() as tmp:
                 concurrent.append(time.perf_counter() - start)
             samples[mode] = dict(cold_seconds=cold, warm_20_seconds=warm,
                                  concurrent_20_seconds=concurrent,
-                                 warm_median_seconds=statistics.median(warm))
+                                 warm_median_seconds=statistics.median(warm),
+                                 client_p95_seconds=sorted(latency)[math.ceil(len(latency)*0.95)-1],
+                                 concurrent_requests_per_second=[20 / t for t in concurrent])
         idle_before = counters()
         time.sleep(1)
         idle_after = counters()
         after = counters()
+        maintenance = call("daemon", "status").get("maintenance")
+        stop_monitor.set()
+        watcher.join()
         start = time.perf_counter()
         call("daemon", "stop")
         shutdown = time.perf_counter() - start
@@ -82,6 +103,9 @@ with tempfile.TemporaryDirectory() as tmp:
                               shutdown_seconds=shutdown, samples=samples,
                               daemon_before=before, daemon_after=after,
                               idle_before=idle_before, idle_after=idle_after,
-                              cache_hit_rate=None), indent=2))
+                              peak_resident_kib=max(peak) if peak else None,
+                              maintenance=maintenance, cache_hit_rate=None), indent=2))
     finally:
+        stop_monitor.set()
+        watcher.join()
         call("daemon", "stop")
