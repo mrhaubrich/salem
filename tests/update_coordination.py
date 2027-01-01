@@ -40,7 +40,8 @@ def main():
         assert result["staged"] == manifest and result["install_automatic"] is False
         staged = Path(result["artifact"])
         assert staged.read_bytes() == b"abc"
-        assert profile.call("stage", stage=stage)["artifact"] == str(staged)
+        # Windows may return a canonical extended-length path for the same file.
+        assert Path(profile.call("stage", stage=stage)["artifact"]).samefile(staged)
         assert profile.call("staged")["staged"] == manifest
         staged.write_bytes(b"tampered")
         profile.call("staged", ok=False)
