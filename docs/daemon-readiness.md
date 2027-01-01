@@ -36,8 +36,8 @@ long-term idle behavior or production limits.
 
 The user approved initial limits of 64 MiB peak RSS, two seconds each for
 startup and shutdown, and 100 ms daemon client p95 on the same workload.
-Reassess using longer idle samples and release builds before treating these as
-enforced limits.
+The native debug CI benchmark enforces these initial limits. Longer idle
+samples and release builds are still needed to characterize production use.
 
 ## Release gates
 

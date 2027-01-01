@@ -120,6 +120,10 @@ with tempfile.TemporaryDirectory() as tmp:
                               idle_before=idle_before, idle_after=idle_after,
                               peak_resident_kib=max(peak) if peak else None,
                               maintenance=maintenance, cache_hit_rate=None), indent=2))
+        # Initial limits approved for this paired workload.
+        assert peak and max(peak) <= 64 * 1024, ("peak RSS KiB", peak)
+        assert startup <= 2 and shutdown <= 2, ("startup/shutdown seconds", startup, shutdown)
+        assert samples["daemon"]["client_p95_seconds"] <= 0.100, samples["daemon"]
     finally:
         stop_monitor.set()
         watcher.join()
