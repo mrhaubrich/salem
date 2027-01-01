@@ -1112,3 +1112,10 @@ without persisting or dispatching it. Supply equivalent pinned trials and
 retain their original snapshots for deterministic replay and rollback. The host
 remains responsible for
 enforcing mandatory checks, intent, permissions and cost limits.
+
+## Benchmark reporting in 0.20.0
+
+Use `salem benchmark-report --json` or the advanced MCP tool
+`benchmark-report` with `report`. See [BENCHMARKS.md](BENCHMARKS.md) for the
+paired trial schema, local workload and measurement limitations. Reports
+include failed trials in resource totals and preserve missing measurements.

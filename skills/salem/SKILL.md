@@ -212,3 +212,5 @@ groups. When evidence is sparse or missing, retain default advice. Omit
 calibration to return to default routing. Never bypass eligibility, mandatory
 checks, intent, permissions or cost limits. Review policy evaluations and
 their evidence with the owner. Evaluation does not activate a policy.
+
+For efficiency evaluations, use benchmark-report with paired host measurements. Preserve missing metrics and failed attempts. The local synthetic workload does not establish model savings.

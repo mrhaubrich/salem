@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "cases": [
+    {"id":"bugfix","before":"def run(x):\n    return x - 1\n","after":"def run(x):\n    return x + 1\n","check":"assert run(2) == 3"},
+    {"id":"docs","before":"TITLE = 'old'\n","after":"TITLE = 'Usage'\n","check":"assert TITLE == 'Usage'"},
+    {"id":"refactoring","before":"def run(x):\n    return x+x\n","after":"def run(x):\n    return 2*x\n","check":"assert all(run(x)==x+x for x in range(-5,6))"},
+    {"id":"feature","before":"def run(x):\n    return x\n","after":"def run(x):\n    return abs(x)\n","check":"assert run(-4)==4"},
+    {"id":"debugging","before":"def run(x):\n    return 1/x\n","after":"def run(x):\n    return 1/x if x else 0\n","check":"assert run(0)==0 and run(2)==0.5"},
+    {"id":"migration","before":"data = {'old': 3}\n","after":"data = {'new': 3}\n","check":"assert data == {'new':3}"},
+    {"id":"security","before":"def run(x):\n    return x\n","after":"def run(x):\n    return x if x in ('read',) else None\n","check":"assert run('write') is None and run('read')=='read'"},
+    {"id":"performance","before":"def run(n):\n    return sum(range(n+1))\n","after":"def run(n):\n    return n*(n+1)//2\n","check":"assert run(10000)==50005000"},
+    {"id":"architecture","before":"def run(x):\n    return x+1\n","after":"def increment(x):\n    return x+1\ndef run(x):\n    return increment(x)\n","check":"assert callable(increment) and run(1)==2"},
+    {"id":"ui_fidelity","before":"layout = {'gap': 4}\n","after":"layout = {'gap': 8, 'columns': 2}\n","check":"assert layout == {'gap':8,'columns':2}"}
+  ]
+}

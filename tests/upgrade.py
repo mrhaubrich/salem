@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     if cold:
                         shutil.rmtree(Path(clone)/'.salem/cache',ignore_errors=True)
                     assert subprocess.run([old,'status'],cwd=clone,capture_output=True).returncode != 0
-        elif subprocess.check_output([old,'--version'],text=True).strip() in ('salem 0.8.0','salem 0.9.0','salem 0.10.0','salem 0.11.0','salem 0.12.0','salem 0.13.0','salem 0.14.0','salem 0.15.0','salem 0.16.0','salem 0.17.0','salem 0.18.0'):
+        elif subprocess.check_output([old,'--version'],text=True).strip() in ('salem 0.8.0','salem 0.9.0','salem 0.10.0','salem 0.11.0','salem 0.12.0','salem 0.13.0','salem 0.14.0','salem 0.15.0','salem 0.16.0','salem 0.17.0','salem 0.18.0','salem 0.19.0'):
             assert call(old,'status') == after
         else:
             assert subprocess.run([old,'status'],cwd=project,capture_output=True).returncode != 0

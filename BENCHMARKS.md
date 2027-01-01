@@ -56,3 +56,41 @@ On Linux x86-64, AMD EPYC 9V74, using the 7bad3f3 release build, median plan cre
 Each migration trial first supplied malformed fixture JSON. All five checks exited with code 1, left the task reported and kept its dependent unavailable. Restoring the fixture recovered all five on one retry each. The unsuccessful calls consumed 382.60 ms total. No unexpected failures, false approvals or manual recoveries occurred. All 15 verifications survived journal-only replay and audit.
 
 Claim through verification averaged 613.75 ms per verified task, including failed attempts and retries. This covers CLI startup, context, fixture checkpoints and trusted checks. It excludes setup, planning, previews, final replay and implementation time. The evaluation made zero paid calls and incurred zero model fees. Local computing cost, model token counts, cache savings, implementation quality and cost per model tier remain unknown. The experiment supports no change to default model routing.
+
+## v0.20.0 efficiency validation
+
+Build with `cargo build --locked`. Run
+`python3 tests/efficiency_matrix.py --revision COMMIT --binary target/debug/salem`.
+The fixture pins ten categories, edits and acceptance checks. Five repetitions
+are shuffled with a recorded seed. Each trial uses a fresh temporary workspace.
+The unaided mode applies the same deterministic edit and check directly.
+Pipeline adds planning, claim and preflight; packets adds role context; guard
+also reads guard status. These are local orchestration smoke workloads, with
+no agent, provider, visual rendering or real security audit. The UI fixture
+checks a layout contract only. The edit is fixed, so this does not measure
+agent implementation quality. Timing includes process startup and verification.
+Use a release binary for performance comparisons and record its hash.
+
+For real comparisons, collect equivalent host-attested trials on pinned
+revisions for plain agents, v0.6, adaptive pipeline, providers, packets,
+budgets, learned routing, full stack and comparable competitors when available.
+Keep acceptance checks and budgets fixed. Include failed attempts and retries,
+randomize order, and record model versions, environment and fidelity evidence
+separately. Supply the measured trials to `salem benchmark-report --json`
+or advanced MCP `benchmark-report` with a `report` object. The request has
+`revision`, `fixture`, `baseline` and `trials`. Each trial has `case`,
+`repeat`, `variant`, `accepted`, optional `fidelity` and a `metrics` map.
+All variants must have identical case/repeat pairs. Supported metric names
+are elapsed_ms, orchestration_ms, verification_ms, input_tokens,
+cached_input_tokens, output_tokens, reasoning_tokens, cost_usd_micros, retries
+and interventions. Omit unmeasured metrics. Totals and per-accepted values
+require complete coverage, including failed runs. Median and p95 describe
+only measured observations. Reports do not establish provenance or authorize
+automatic policy changes.
+
+The local synthetic run used five repeats per case and mode. All 200 checks
+passed. Median elapsed times in milliseconds were 21.64 unaided, 55.19
+pipeline, 66.05 packets and 71.52 with guard status. These debug-build
+measurements show overhead for this small workload. Model tokens, costs,
+actual provider latency and visual fidelity were unmeasured. No production
+savings or default routing change is established.

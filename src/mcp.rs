@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 
 fn tools() -> Vec<Value> {
     [
+        ("benchmark-report","Summarize paired benchmark observations",vec!["report"]),
         ("policy-evaluate","Compare and replay reviewed versioned execution policies without dispatch",vec!["report"]),
         ("update","Inspect release compatibility and check under the existing update policy",vec!["report"]),
         ("guard","Inspect or reserve local execution budgets, settle usage and classify failures",vec!["report"]),
@@ -349,7 +350,9 @@ fn reply(req: &Value, control: &Control, catalog: &[Value], everyday: bool) -> V
                 return error(id, -32602, "invalid tool arguments");
             }
             let op = p["name"].as_str().unwrap();
-            let res = if op == "policy-evaluate" {
+            let res = if op == "benchmark-report" {
+                crate::benchmark_report::run(&args["report"])
+            } else if op == "policy-evaluate" {
                 crate::policy_eval::run(&args["report"])
             } else if op == "update" {
                 crate::updates::run(&args["report"], false)

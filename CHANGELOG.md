@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.20.0
+
+- Add reproducible local efficiency workloads and paired benchmark reporting via CLI and MCP. Missing measurements remain unknown.
+- Upgrade stock 0.19 skills with guarded rollback. Benchmark observations remain caller-attested.
+
 ## 0.19.0
 
 - Add optional evidence-based calibration to routing advice. Supply versioned model catalog entries, task domains and historical observations. Sparse or unmatched evidence keeps default routing.

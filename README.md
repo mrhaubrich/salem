@@ -189,3 +189,4 @@ Use trusted local workspaces only. Reviews are manual unless a named check is re
 ## Development
 
 PROJECT.md and the design documents describe the intended production system. ROADMAP.md and backlog.json describe delivery targets, not verified completion. Continue from PROGRESS.md. BOOTSTRAP.md is the original kickoff plan. Public repository: [mrhaubrich/salem](https://github.com/mrhaubrich/salem).
+See [efficiency validation](BENCHMARKS.md#v0200-efficiency-validation) for local workloads and paired benchmark reports.
