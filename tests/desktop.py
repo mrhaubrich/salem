@@ -26,3 +26,4 @@ for folder in ['skills', 'examples']:
     shutil.copytree(folder, stage/folder)
 subprocess.run([sys.executable, 'tests/notices.py'], check=True)
 subprocess.run([sys.executable, 'tests/package.py', '--build'], check=True)
+subprocess.run([sys.executable, 'tests/native_handoff.py'], check=True)
