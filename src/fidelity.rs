@@ -4,7 +4,7 @@ use std::path::Path;
 pub(super) fn method(m: &Value) -> bool {
     matches!(
         m.as_str(),
-        Some("design_v1" | "deterministic" | "specialist" | "model" | "human")
+        Some("profile_v1" | "design_v1" | "deterministic" | "specialist" | "model" | "human")
     )
 }
 impl State {
@@ -49,7 +49,14 @@ impl State {
             if v["outcome"] == "deviation" {
                 nonempty(v, "deviation")?;
             }
-            if c["method"] == "design_v1" {
+            ensure!(
+                v["method"] != "profile_v1" || c["method"] == "profile_v1",
+                "missing profile contract"
+            );
+            if c["method"] == "profile_v1" {
+                event["source"] = json!(nonempty(v, "profile_source")?);
+            }
+            if c["method"] == "design_v1" || c["method"] == "profile_v1" {
                 let obs = &v["observation"];
                 let producer = nonempty(obs, "producer")?;
                 let actor = nonempty(v, "actor")?;
@@ -65,9 +72,9 @@ impl State {
                             .is_some_and(|m| m.values().any(|h| h["contributors"]
                                 .as_array()
                                 .is_some_and(|a| a.contains(&v["actor"])))),
-                    "independent design review required"
+                    "independent review required"
                 );
-                ensure!(obs["target"] == r["revision"], "stale design target");
+                ensure!(obs["target"] == r["revision"], "stale intent target");
                 event["observation"] = obs.clone();
             }
             for k in ["method", "outcome", "deviation"] {
@@ -101,7 +108,8 @@ impl State {
             });
             let exception = self.excepted(key, r, id);
             let design = c["method"] == "design_v1";
-            let missing: Vec<Value> = if design {
+            let profile = c["method"] == "profile_v1";
+            let missing: Vec<Value> = if design || profile {
                 super::intentions::design::references(base, r)
                     .into_iter()
                     .filter(|a| a["availability"] != "available")
@@ -112,7 +120,12 @@ impl State {
  !crate::artifacts::run(base,&args).is_ok_and(|v|v["availability"]=="available")
  }).cloned().collect()
             };
-            let comparison = if design {
+            let comparison = if profile {
+                proof.map(|p| {
+                    super::intentions::profiles::compare(base, r, &p["observation"])
+                        .unwrap_or_else(|e| json!({"passed":false,"error":e.to_string()}))
+                })
+            } else if design {
                 proof.map(|p| {
                     super::intentions::design::compare(base, r, &p["observation"])
                         .unwrap_or_else(|e| json!({"passed":false,"error":e.to_string()}))
@@ -121,9 +134,10 @@ impl State {
                 None
             };
             let valid = proof.is_some_and(|p| {
-                (!design
+                (!(design || profile)
                     || (comparison.as_ref().is_some_and(|v| v["passed"] == true)
                         && self.require_current(base, id).is_ok()))
+                    && (!profile || self.source_key(base, id).is_ok_and(|s| p["source"] == s))
                     && p["outcome"] == "passed"
                     && p["report"] == json!(self.report_keys.get(id))
                     && self.contract_key(id).is_ok_and(|k| p["contract"] == k)

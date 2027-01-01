@@ -337,6 +337,9 @@ pub(crate) fn run_controlled(
                 .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
         "invalid plan_id"
     );
+    if op == "intentions" && args["profile"] == json!({"action":"catalog"}) {
+        return State::default().intentions(base, args);
+    }
     let cache = root.join("cache").join(format!("{id}.sqlite3"));
     let dir = if id == "default" {
         root.join("events")
@@ -781,11 +784,24 @@ pub(crate) fn run_controlled(
         );
         delivery.to_mut()["snapshot"] = snapshot.clone();
     }
+    if op == "intention" && args["action"] == "validate" && args["method"] == "profile_v1" {
+        let task = args["task"].as_str().context("profile task required")?;
+        let request =
+            json!({"key":args["key"],"task":task,"profile":{"observation":args["observation"]}});
+        let preview = state.intentions(base, &request)?;
+        if args["outcome"] == "passed" {
+            ensure!(
+                preview["comparison"]["passed"] == true,
+                "unresolved profile drift or missing evidence"
+            );
+        }
+        delivery.to_mut()["profile_source"] = json!(state.source_key(base, task)?);
+    }
     let args = delivery.as_ref();
     state.apply_at(op, args, now)?;
     if op == "intention"
         && args["action"] == "validate"
-        && args["method"] == "design_v1"
+        && matches!(args["method"].as_str(), Some("design_v1" | "profile_v1"))
         && args["outcome"] == "passed"
     {
         let task = args["task"].as_str().context("design task required")?;
@@ -796,7 +812,7 @@ pub(crate) fn run_controlled(
             requirement["valid"] == true
                 && requirement["missing"] == json!([])
                 && result["conflict"] == false,
-            "unresolved design regression, stale capture or missing reference"
+            "unresolved intent drift, stale observation or missing reference"
         );
     }
     if !state.intentions_empty() && state.revision != before {

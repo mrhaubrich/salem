@@ -194,3 +194,12 @@ Never change update policy or install an update on the user's behalf without
 authorization. Offline checks may use cached results. Treat unknown
 compatibility as unverified. Ask the user to stop writers and back up the
 journal and source before upgrading. Preserve custom skills and configurations.
+
+### Intent profiles (0.18+)
+Inspect the intentions catalog with profile action catalog. For applicable
+profile_v1 intentions, inspect by key and task and recover approved artifact
+pins and checks. Use host-attested observations for the target revision.
+Compare exact values, measured ranges and independent reviews. Keep missing
+measurements pending. Never invent evidence, approval or producer identity.
+Check comparison passed, pending and failures before reporting readiness.
+Use the normal intention lifecycle and require owner approval for changes.

@@ -76,10 +76,10 @@ class Profile:
 
 
 def policy_matrix():
-    # Stable releases are classified against the running binary's 0.17.0.
+    # Stable releases are classified against the running binary's 0.18.0.
     versions = {
-        "0.17.0": None, "0.17.1": "patch",
-        "0.18.0": "minor", "1.0.0": "major",
+        "0.18.0": None, "0.18.1": "patch",
+        "0.19.0": "minor", "1.0.0": "major",
     }
     allowed = {
         "manual": set(), "notify": {"patch", "minor", "major"},
@@ -99,7 +99,7 @@ def policy_matrix():
                 assert result["install_automatic"] is False, result
     with tempfile.TemporaryDirectory() as directory:
         profile = Profile(directory)
-        profile.release("0.17.1")
+        profile.release("0.18.1")
         profile.call("configure", policy="disabled")
         result = profile.call("check")
         assert result["source"] == "disabled" and not result["eligible"], result
@@ -109,9 +109,9 @@ def policy_matrix():
 
 def prereleases():
     for version, flags in [
-        ("0.18.0-rc.1", dict(prerelease=True)),
-        ("0.18.0-rc.1", dict(prerelease=False)),
-        ("0.18.0", dict(draft=True)),
+        ("0.19.0-rc.1", dict(prerelease=True)),
+        ("0.19.0-rc.1", dict(prerelease=False)),
+        ("0.19.0", dict(draft=True)),
     ]:
         with tempfile.TemporaryDirectory() as directory:
             profile = Profile(directory)
@@ -124,10 +124,10 @@ def prereleases():
 def host_diagnostics():
     with tempfile.TemporaryDirectory() as directory:
         profile = Profile(directory)
-        profile.release("0.17.1")
-        hosts = dict(cli="0.17.0", mcp="2025-06-18", skill="0.17.0",
+        profile.release("0.18.1")
+        hosts = dict(cli="0.18.0", mcp="2025-06-18", skill="0.18.0",
                      schema=11, provider="example", peers={
-                         "same": "0.17.0", "different": "0.16.0"})
+                         "same": "0.18.0", "different": "0.16.0"})
         result = profile.call("check", host_versions=hosts)
         diagnostics = result["diagnostics"]
         assert diagnostics["cli"]["status"] == "compatible", diagnostics
@@ -158,11 +158,11 @@ def retry_and_offline():
         assert not list(profile.home.iterdir())
         profile.call("configure", policy="manual")
         assert profile.call("check")["source"] == "offline"
-        profile.release("0.17.1")
+        profile.release("0.18.1")
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 899)
         assert profile.call("check")["source"] == "offline"
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 900)
-        assert profile.call("check")["latest_version"] == "0.17.1"
+        assert profile.call("check")["latest_version"] == "0.18.1"
 
 
 
@@ -174,7 +174,7 @@ def notification_dedup():
     import pty
     with tempfile.TemporaryDirectory() as directory:
         profile = Profile(directory)
-        profile.release("0.17.1")
+        profile.release("0.18.1")
 
         def startup():
             master, slave = pty.openpty()
@@ -203,11 +203,11 @@ def notification_dedup():
         profile.call("configure", policy="manual")
         assert "is available" not in startup()
         profile.call("configure", policy="notify")
-        assert "Salem 0.17.1 is available" in startup()
+        assert "Salem 0.18.1 is available" in startup()
         assert "is available" not in startup()
-        profile.release("0.17.2")
+        profile.release("0.18.2")
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 86401)
-        assert "Salem 0.17.2 is available" in startup()
+        assert "Salem 0.18.2 is available" in startup()
         assert "is available" not in startup()
 
 
@@ -215,7 +215,7 @@ def notification_dedup():
 def main():
     with tempfile.TemporaryDirectory() as directory:
         profile = Profile(directory)
-        profile.release("0.17.1")
+        profile.release("0.18.1")
         status = profile.call("status")
         assert status["install_automatic"] is False
         assert profile.call("status", mcp=True)["policy"] == status["policy"]
@@ -224,20 +224,20 @@ def main():
         profile.call("check", unexpected=True, ok=False)
         profile.call("configure", policy="notify")
         result = profile.call("check")
-        assert result["latest_version"] == "0.17.1", result
+        assert result["latest_version"] == "0.18.1", result
         assert result["update_available"] and result["eligible"], result
         assert result["change"] == "patch" and not result["install_automatic"], result
         assert profile.call("check", mcp=True)["source"] == "cache"
-        profile.release("0.17.2")
-        assert profile.call("check")["latest_version"] == "0.17.1"
+        profile.release("0.18.2")
+        assert profile.call("check")["latest_version"] == "0.18.1"
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 86401)
         result = profile.call("check")
-        assert result["latest_version"] == "0.17.2", result
+        assert result["latest_version"] == "0.18.2", result
         profile.offline()
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 3 * 86400)
         result = profile.call("check")
         assert result["source"] == "offline_cache", result
-        assert result["latest_version"] == "0.17.2", result
+        assert result["latest_version"] == "0.18.2", result
         profile.env["SALEM_UPDATE_TEST_NOW"] = str(NOW + 10 * 86400)
         result = profile.call("check")
         assert result["source"] == "offline", result

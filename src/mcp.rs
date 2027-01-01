@@ -69,7 +69,7 @@ fn tools() -> Vec<Value> {
                 _=>json!({"type":"string"}),
             };
         }
-        if name=="intentions" {props["design"]=json!({"type":"object","description":"Resolve an approved design by task and key, route tools or compare an observation"});for k in ["key","task"]{props[k]=json!({"type":"string"});}props["compare"]=json!({"type":"object"});}
+        if name=="intentions" {props["profile"]=json!({"type":"object","description":"List profile domains or compare observed checks to an approved revision"});props["design"]=json!({"type":"object","description":"Resolve an approved design by task and key, route tools or compare an observation"});for k in ["key","task"]{props[k]=json!({"type":"string"});}props["compare"]=json!({"type":"object"});}
         if name=="intention" {
             props["observation"]=json!({"type":"object"});
             for k in ["target","expires"]{props[k]=json!({"type":"integer","minimum":1});}

@@ -7,8 +7,8 @@ fn digest(v: &Value) -> String {
 }
 
 impl State {
-    fn source_key(&self, base: &Path, id: &str) -> Result<String> {
-        let task = &self.tasks[id];
+    pub(crate) fn source_key(&self, base: &Path, id: &str) -> Result<String> {
+        let task = self.tasks.get(id).context("unknown task")?;
         let mut files = BTreeMap::new();
         for name in task.files.iter().chain(&task.read_files) {
             let path = check::scoped(base, name)?;

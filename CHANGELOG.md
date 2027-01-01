@@ -1,5 +1,10 @@
 # Salem changelog
 
+## 0.18.0
+
+- Add shared, versioned intent profiles for software, delivery, content, data, interactive experiences and media. Compare exact values, measured ranges and independent reviews against pinned evidence. Missing observations remain pending.
+- Upgrade all readers before proposing profile_v1 intentions. Stock 0.17 skills transition to 0.18 and back on rollback. Preserve customized integrations and back up the journal and source before upgrading.
+
 ## 0.17.0
 
 - Add cached, policy-controlled update discovery and compatibility diagnostics. Checks work offline with bounded cached results and never install automatically.

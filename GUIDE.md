@@ -940,7 +940,7 @@ shared events. Supply observed versions only.
 Stop all Salem writers and agents before upgrading. Back up the executable,
 project journal and matching source files together. Use the installer’s explicit
 stopped-writers confirmation for an upgrade. Preserve customized skills and
-client configuration and inspect the installer’s terminal output. Stock 0.16
+client configuration and inspect the installer’s terminal output. Stock 0.17
 skills can be replaced with the current stock skill. Customized skills require
 manual review. Keep the previous executable and backup until verification is
 complete. A rollback restores the previous executable and stock skill where
@@ -965,8 +965,74 @@ binary and checksum receipt. Keep a separate project backup. Existing plans
 are enriched through normal preflight and migration on use. Installation
 itself does not rewrite project files or synchronize other machines.
 
-Rollback restores only a stock skill that the installer upgraded from 0.16.
+Rollback restores only a stock skill that the installer upgraded from 0.17.
 New integrations without a prior copy stay installed. Existing MCP entries
 continue to reference the same executable path. Restart clients and check
 the terminal summary for skipped or customized integrations. Use the same
 agent setup options for upgrade and rollback.
+
+## Intent profiles in 0.18.0
+
+Profiles extend the existing intention lifecycle with shared checks and pinned
+artifacts. They cover product strategy, preferences, workflows, architecture,
+APIs, databases, domain rules, business behavior, security, privacy,
+performance, resource cost, reliability, scale, concurrency and networking.
+Delivery profiles cover infrastructure, deployment, compatibility, migration,
+testing, observability and releases. Content and data profiles cover
+documentation, localization, branding, datasets, hypotheses, evaluation and
+machine learning. Interactive and media work can describe gameplay,
+progression, responsiveness, levels, narrative, agent behavior, rendering,
+physics, 3D, audio and animation.
+
+Inspect the available domains with the CLI or full MCP intention tools.
+
+```sh
+echo '{"profile":{"action":"catalog"}}' | salem intentions --json
+```
+
+Use the ordinary intention proposal and approval lifecycle described above.
+Set `content.method` to `profile_v1`. Supply a nonempty
+`content.artifacts` list of pins with `id`, `revision` and `blake3`.
+Add `content.profile` with a snake_case domain and named checks. For example,
+the profile portion of a proposal can be
+
+```json
+{"domain":"performance","checks":{
+  "status":{"kind":"exact","expected":"healthy"},
+  "latency":{"kind":"range","target":120,"tolerance":10,"unit":"ms"},
+  "exception":{"kind":"review","criterion":"Confirm the approved exception scope"}
+}}
+```
+
+After approval, inspect the intention by key and task. Supply an observation
+only when the host has evidence for the approved target revision. The example
+below uses placeholder values for the revision and evidence pin. Replace them
+with the actual values before use.
+
+```json
+{"key":"service.performance","task":"A","profile":{"observation":{
+  "target":2,"producer":"measurement-host",
+  "evidence":{"id":"run-42","revision":3,"blake3":"REPLACE_WITH_CONTENT_DIGEST"},
+  "observed":{"status":"healthy","latency":{"value":125,"unit":"ms"},
+    "exception":{"approved":true,"rationale":"Independent reviewer checked scope"}}
+}}}
+```
+
+Send the JSON to `salem intentions --json` or use the full MCP intentions
+tool. The response includes the profile, references, readiness, target and
+comparison. Inspect `comparison.passed`, `pending` and `failures`. Missing
+observations remain pending. Exact checks accept raw JSON, ranges require a
+numeric value and matching unit, and reviews require a boolean decision and
+rationale. Use an independent reviewer for subjective checks and authorized
+exceptions. The host attests to the producer and evidence. Salem does not
+collect measurements or establish actor identity itself.
+
+### Upgrade and rollback
+
+Stop writers and back up the executable, journal and matching source and
+artifacts. Upgrade every reader before writing profile intentions. Keep the
+backup for rollback because older readers may not understand new events.
+Stock 0.17 skills transition to 0.18 during installation and back on rollback
+when the installer has the prior stock copy. Customized skills and existing
+client configurations require manual review. Restore the matching project
+backup separately if newer events were written.

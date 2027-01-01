@@ -2,6 +2,8 @@
 //! Actors and approvals are host attestations, never inferred from prose.
 #[path = "design.rs"]
 pub(crate) mod design;
+#[path = "profiles.rs"]
+pub(crate) mod profiles;
 use super::*;
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Intentions {
@@ -16,6 +18,13 @@ impl State {
         self.intentions.history.is_empty()
     }
     pub(crate) fn intentions(&self, base: &std::path::Path, v: &Value) -> Result<Value> {
+        if let Some(req) = v.get("profile") {
+            ensure!(
+                v.get("design").is_none() && v.get("compare").is_none(),
+                "select one intent operation"
+            );
+            return self.profile_request(base, v, req);
+        }
         if v.get("design").is_some() {
             return self.design_request(base, v);
         }
@@ -168,5 +177,44 @@ impl State {
         }
         self.intentions.history.push(event);
         Ok(())
+    }
+}
+
+impl State {
+    fn profile_request(&self, base: &std::path::Path, v: &Value, req: &Value) -> Result<Value> {
+        if req == &json!({"action":"catalog"}) {
+            return Ok(profiles::catalog());
+        }
+        let fields = req
+            .as_object()
+            .context("profile request must be an object")?;
+        ensure!(
+            fields.keys().all(|k| k == "observation"),
+            "unknown profile request"
+        );
+        let id = nonempty(v, "task")?;
+        let key = nonempty(v, "key")?;
+        let r = self
+            .intentions
+            .approved
+            .get(&key)
+            .context("no approved profile")?;
+        let c = &r["content"];
+        ensure!(
+            self.tasks.contains_key(&id) && self.applies(c, &id) && c["method"] == "profile_v1",
+            "wrong task or profile"
+        );
+        let refs = design::references(base, r);
+        let ready =
+            refs.iter().all(|a| a["availability"] == "available") && !self.contradiction(&id);
+        let mut result = json!({"task":id,"key":key,"target":r["revision"],"contract":self.contract_key(&id)?,"profile":c["profile"],"references":refs,"ready":ready});
+        if let Some(obs) = req.get("observation") {
+            let mut report = profiles::compare(base, r, obs)?;
+            if !ready {
+                report["passed"] = json!(false);
+            }
+            result["comparison"] = report;
+        }
+        Ok(result)
     }
 }

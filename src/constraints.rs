@@ -86,6 +86,9 @@ impl State {
                 );
             }
         }
+        if c["method"] == "profile_v1" {
+            super::intentions::profiles::validate(c)?;
+        }
         if c["method"] == "design_v1" {
             super::intentions::design::validate(c)?;
         }

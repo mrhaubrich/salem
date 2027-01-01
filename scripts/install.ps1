@@ -9,7 +9,7 @@ param(
     [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
-$version = '0.17.0'
+$version = '0.18.0'
 $repo = 'mrhaubrich/salem'
 $name = 'salem-windows-x86_64.zip'
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Salem requires 64-bit Windows.' }

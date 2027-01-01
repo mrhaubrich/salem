@@ -6,7 +6,7 @@ mod diff;
 #[path = "design_tools.rs"]
 mod tools;
 
-fn pin(a: &Value) -> Result<()> {
+pub(crate) fn pin(a: &Value) -> Result<()> {
     nonempty(a, "id")?;
     ensure!(
         a["revision"].as_u64().is_some_and(|v| v > 0),
@@ -92,7 +92,7 @@ pub(crate) fn validate(c: &Value) -> Result<()> {
     Ok(())
 }
 
-fn resolve(base: &Path, plan: &Value, a: &Value) -> Value {
+pub(crate) fn resolve(base: &Path, plan: &Value, a: &Value) -> Value {
     let request = json!({"action":"verify","plan_id":plan,"id":a["id"],"revision":a["revision"]});
     let mut result = crate::artifacts::run(base, &request)
         .unwrap_or_else(|_| json!({"availability":"unavailable"}));
