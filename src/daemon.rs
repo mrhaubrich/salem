@@ -897,6 +897,40 @@ mod tests {
     }
 
     #[test]
+    fn log_rotation_is_bounded_and_redacts_under_concurrent_writers() {
+        let dir = std::env::temp_dir().join(format!(
+            "salem-log-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        private_dir(&dir).unwrap();
+        let file = open_private(&dir.join("events.log"), true).unwrap();
+        file.set_len(64 * 1024).unwrap();
+        drop(file);
+        let mut workers = Vec::new();
+        for _ in 0..4 {
+            let dir = dir.clone();
+            workers.push(std::thread::spawn(move || {
+                for _ in 0..20 {
+                    log_event(&dir, "started").unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert!(dir.join("events.previous.log").exists());
+        let logs = read_logs(&dir).unwrap();
+        assert_eq!(logs.lines().count(), 80);
+        assert!(logs.lines().all(|line| line.contains("\"started\"")));
+        assert!(log_event(&dir, "secret").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn slow_frame_has_an_absolute_deadline() {
         let (mut client, mut server) = pair();
         let writer = std::thread::spawn(move || {
