@@ -15,13 +15,18 @@ binary = Path(__file__).resolve().parents[1] / "target/debug" / (
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
+    project = root / "project"
+    project.mkdir()
+    home = root / "home"
+    home.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("SALEM_")}
     env.update(SALEM_DAEMON_HOME=str(root / "runtime"),
-               HOME=str(root / "home"), USERPROFILE=str(root / "home"))
+               HOME=str(home), USERPROFILE=str(home),
+               LOCALAPPDATA=str(home / "Local"), APPDATA=str(home / "Roaming"))
 
     def call(*args, mode="embedded", data=None):
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
-            p = subprocess.run([binary, *args], cwd=root, env=dict(env, SALEM_RUNTIME_MODE=mode),
+            p = subprocess.run([binary, *args], cwd=project, env=dict(env, SALEM_RUNTIME_MODE=mode),
                                input=json.dumps(data) if data is not None else "",
                                stdout=out, stderr=err, text=True, timeout=60)
             out.seek(0)
@@ -79,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
             cold, warm, concurrent, latency = [], [], [], []
             for _ in range(3):
                 # Only disposable cache files, with no outstanding requests.
-                for snapshot in (root / ".salem/cache").glob("*.sqlite3"):
+                for snapshot in (project / ".salem/cache").glob("*.sqlite3"):
                     snapshot.unlink()
                 start = time.perf_counter()
                 call("status", mode=mode)
