@@ -212,24 +212,24 @@ impl Listener {
     }
     pub fn accept(&self) -> io::Result<(Stream, ())> {
         let mut slot = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        let pipe = loop {
-            let pipe = match slot.take() {
-                Some(f) => f,
-                None => create(&self.name, false)?,
-            };
-            if unsafe { ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) } != 0 {
-                break pipe;
-            }
+        let pipe = match slot.take() {
+            Some(f) => f,
+            None => create(&self.name, false)?,
+        };
+        if unsafe { ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) } == 0 {
             let error = last();
             match error.raw_os_error() {
-                Some(535) => break pipe, // already connected
+                Some(535) => (), // already connected
                 Some(232 | 109 | 233) => {
-                    // A client connected and disconnected before acceptance.
+                    // Return to the caller after a client disconnects before
+                    // acceptance. In particular, this may be the shutdown
+                    // wakeup. Retrying here could block forever after stop.
                     *slot = Some(create(&self.name, false)?);
+                    return Err(io::ErrorKind::WouldBlock.into());
                 }
                 _ => return Err(error),
             }
-        };
+        }
         // Keep another instance alive before handing this one to a worker.
         *slot = Some(create(&self.name, false)?);
         nonblocking(&pipe)?;

@@ -682,6 +682,7 @@ fn foreground() -> Result<()> {
                     a.fetch_sub(1, Ordering::SeqCst);
                 }));
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
             Err(e) => return Err(e.into()),
         }
     }
