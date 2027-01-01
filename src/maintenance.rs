@@ -142,7 +142,7 @@ pub fn run(stop: &AtomicBool) {
         if due {
             // Discovery enforces user policy and its own bounded I/O timeout.
             // A disabled policy performs no network I/O.
-            let failed = crate::updates::background_check(stop).is_err();
+            let failed = crate::updates::background_check(stop, UPDATE.timeout).is_err();
             if stop.load(Ordering::SeqCst) {
                 STATUS
                     .get_or_init(Default::default)

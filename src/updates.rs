@@ -331,7 +331,7 @@ const CURL: &str = r"C:\Windows\System32\curl.exe";
 #[cfg(not(windows))]
 const CURL: &str = "/usr/bin/curl";
 
-fn fetch(cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<String> {
+fn fetch(cancel: Option<&std::sync::atomic::AtomicBool>, timeout: Duration) -> Result<String> {
     if fixture() {
         return parse_release(std::env::var("SALEM_UPDATE_TEST_RELEASE")?.as_bytes());
     }
@@ -370,7 +370,7 @@ fn fetch(cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let output = collect_release(child, cancel, Duration::from_secs(30))?;
+    let output = collect_release(child, cancel, timeout)?;
     parse_release(&output)
 }
 
@@ -385,35 +385,52 @@ fn collect_release(
         .take()
         .context("missing release response stream")?;
     // Drain concurrently so a full pipe cannot prevent cancellation or timeout.
-    let reader = std::thread::spawn(move || {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
         let mut output = Vec::new();
-        stdout
+        let result = stdout
             .take(MAX_RESPONSE + 1)
             .read_to_end(&mut output)
-            .map(|_| output)
+            .map(|_| output);
+        let _ = tx.send(result);
     });
     let start = std::time::Instant::now();
-    let status = loop {
+    let mut status = None;
+    let mut output = None;
+    loop {
         if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) || start.elapsed() >= timeout {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = reader.join();
             anyhow::bail!("release check cancelled or timed out");
         }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                return Err(error.into());
+        if status.is_none() {
+            match child.try_wait() {
+                Ok(s) => status = s,
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error.into());
+                }
             }
         }
-    };
-    let output = reader
-        .join()
-        .map_err(|_| anyhow::anyhow!("release reader failed"))??;
+        if output.is_none() {
+            match rx.try_recv() {
+                Ok(result) => output = Some(result),
+                Err(std::sync::mpsc::TryRecvError::Empty) => (),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    anyhow::bail!("release reader failed");
+                }
+            }
+        }
+        if status.is_some() && output.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let status = status.context("missing release status")?;
+    let output = output.context("missing release response")??;
     ensure!(status.success(), "release check unavailable");
     ensure!(
         output.len() as u64 <= MAX_RESPONSE,
@@ -423,7 +440,7 @@ fn collect_release(
 }
 
 fn refresh(db: &mut Connection, now: i64, automatic: bool) -> Result<(State, &'static str)> {
-    refresh_with_cancel(db, now, automatic, None)
+    refresh_with_cancel(db, now, automatic, None, Duration::from_secs(30))
 }
 
 fn refresh_with_cancel(
@@ -431,9 +448,18 @@ fn refresh_with_cancel(
     now: i64,
     automatic: bool,
     cancel: Option<&std::sync::atomic::AtomicBool>,
+    timeout: Duration,
 ) -> Result<(State, &'static str)> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let state = State::read(&tx)?;
+    if cancel.is_some()
+        && automatic
+        && state.policy.automatic()
+        && !recent(state.checked_at, now, FRESH)
+        && recent(state.attempted_at, now, RETRY)
+    {
+        anyhow::bail!("release check deferred after recent attempt");
+    }
     if state.policy == Policy::Disabled
         || automatic && !state.policy.automatic()
         || recent(state.checked_at, now, FRESH)
@@ -445,11 +471,12 @@ fn refresh_with_cancel(
     tx.execute("UPDATE updates SET attempted_at = ? WHERE id = 1", [now])?;
     tx.commit()?;
     // Reserve the lookup before leaving the transaction so concurrent starts share a check.
-    let fetched = fetch(cancel).ok();
+    let fetched = fetch(cancel, timeout);
     ensure!(
         !cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst)),
         "background update check cancelled"
     );
+    let fetched = if cancel.is_some() { Some(fetched?) } else { fetched.ok() };
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let state = State::read(&tx)?;
     let source = if state.policy == Policy::Disabled {
@@ -711,10 +738,10 @@ pub(crate) fn cached_status() -> Result<Value> {
 }
 
 /// Scheduled discovery respects the existing per-user update policy.
-pub(crate) fn background_check(stop: &std::sync::atomic::AtomicBool) -> Result<()> {
+pub(crate) fn background_check(stop: &std::sync::atomic::AtomicBool, timeout: Duration) -> Result<()> {
     if let Some(mut db) = open_profile(false, true)? {
         if State::read(&db)?.policy.automatic() {
-            refresh_with_cancel(&mut db, clock()?, true, Some(stop))?;
+            refresh_with_cancel(&mut db, clock()?, true, Some(stop), timeout)?;
         }
     }
     Ok(())
