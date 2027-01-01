@@ -57,6 +57,7 @@ jobs:
       - run: python3 tests/daemon_delivery.py
       - run: python3 tests/daemon_recovery.py
       - run: python3 tests/daemon_cancellation.py
+      - run: python3 tests/daemon_crash_work.py
       - run: python3 tests/daemon_handoff_install.py
       - run: python3 tests/daemon_install.py
       - run: python3 tests/update_coordination.py
@@ -165,6 +166,7 @@ jobs:
       - run: python tests/daemon_delivery.py
       - run: python tests/daemon_recovery.py
       - run: python tests/daemon_cancellation.py
+      - run: python tests/daemon_crash_work.py
       - run: python tests/daemon_handoff_install.py
       - run: python tests/daemon_install.py
       - run: python tests/update_coordination.py
