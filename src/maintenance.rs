@@ -86,8 +86,8 @@ fn delay(failures: u32) -> Duration {
 }
 
 impl Schedule {
-    fn begin(&mut self, now: Duration, dependencies_ready: bool) -> bool {
-        if self.running || now < self.next || !dependencies_ready {
+    fn begin(&mut self, now: Duration, dependencies_ready: bool, cancelled: bool) -> bool {
+        if cancelled || self.running || now < self.next || !dependencies_ready {
             return false;
         }
         self.running = true;
@@ -137,7 +137,11 @@ pub fn run(stop: &AtomicBool) {
                 .get_or_init(Default::default)
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            state.begin(started.elapsed(), UPDATE.dependencies.is_empty())
+            state.begin(
+                started.elapsed(),
+                UPDATE.dependencies.is_empty(),
+                stop.load(Ordering::SeqCst),
+            )
         };
         if due {
             // Discovery enforces user policy and its own bounded I/O timeout.
@@ -213,19 +217,22 @@ mod tests {
     fn fake_clock_coalesces_and_backs_off() {
         let mut s = Schedule::default();
         let second = Duration::from_secs(1);
-        assert!(!s.begin(second, false));
-        assert!(s.begin(second, true));
-        assert!(!s.begin(second, true));
+        assert!(!s.begin(second, false, false));
+        assert!(s.begin(second, true, false));
+        assert!(!s.begin(second, true, false));
         s.finish(second, true);
-        assert!(!s.begin(second * 2, true));
-        assert!(s.begin(second * 10000, true));
+        assert!(!s.begin(second * 2, true, false));
+        assert!(s.begin(second * 10000, true, false));
         s.finish(second * 10000, true);
         assert_eq!(s.next, second * 10240);
-        assert!(!s.begin(second * 10239, true));
-        assert!(s.begin(second * 10240, true));
+        assert!(!s.begin(second * 10239, true, false));
+        assert!(s.begin(second * 10240, true, false));
         s.finish(second * 10240, false);
         assert_eq!(s.failures, 0);
         assert_eq!(s.runs, 3);
         assert_eq!(s.next, second * 13840);
+        assert!(!s.begin(second * 20000, true, true));
+        assert!(!s.running);
+        assert_eq!(s.runs, 3);
     }
 }

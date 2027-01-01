@@ -794,6 +794,53 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn release_wait_child() {
+        if let Some(path) = std::env::var_os("SALEM_TEST_RELEASE_CHILD") {
+            std::fs::write(path, b"ready").unwrap();
+            std::thread::sleep(Duration::from_secs(10));
+        }
+    }
+
+    #[test]
+    fn release_reader_cancels_a_running_child() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let marker = std::env::temp_dir().join(format!(
+            "salem-release-child-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "updates::tests::release_wait_child", "--ignored"])
+            .env("SALEM_TEST_RELEASE_CHILD", &marker)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = stop.clone();
+        let ready = marker.clone();
+        let worker = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !ready.exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let started = ready.exists();
+            signal.store(true, Ordering::SeqCst);
+            started
+        });
+        let start = std::time::Instant::now();
+        assert!(collect_release(child, Some(&stop), Duration::from_secs(30)).is_err());
+        let started = worker.join().unwrap();
+        let _ = std::fs::remove_file(marker);
+        assert!(started);
+        assert!(start.elapsed() < Duration::from_secs(9));
+    }
+
+    #[test]
     fn notices_are_deduplicated_by_stable_version() -> Result<()> {
         let mut db = Connection::open_in_memory()?;
         initialize(&db)?;

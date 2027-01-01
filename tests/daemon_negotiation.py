@@ -7,6 +7,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 
 if os.name != "posix":
     print("Unix peer fixture is unavailable on this platform")
@@ -21,12 +22,12 @@ with tempfile.TemporaryDirectory() as temp:
     env = {k: v for k, v in os.environ.items() if not k.startswith("SALEM_")}
     env.update(HOME=str(root / "home"), SALEM_DAEMON_HOME=str(runtime))
 
-    def call(*args, data=None, mode="embedded", ok=True):
+    def call(*args, data=None, mode="embedded", ok=True, timeout=20):
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
             p = subprocess.run([binary, *args], cwd=project,
                                env=env | {"SALEM_RUNTIME_MODE": mode},
                                input=json.dumps(data) if data is not None else "",
-                               stdout=out, stderr=err, text=True, timeout=20)
+                               stdout=out, stderr=err, text=True, timeout=timeout)
             out.seek(0)
             err.seek(0)
             stdout, stderr = out.read(), err.read()
@@ -80,7 +81,7 @@ with tempfile.TemporaryDirectory() as temp:
 
     def serve(versions):
         try:
-            for version in versions:
+            for version, stall in versions:
                 stream, _ = listener.accept()
                 with stream:
                     stream.settimeout(5)
@@ -90,10 +91,17 @@ with tempfile.TemporaryDirectory() as temp:
                         # Close after receipt, leaving the client unable to know
                         # whether the state-changing operation was committed.
                         seen.append(receive(stream)["op"])
+                        if stall:
+                            # Model a committed operation whose reply never
+                            # arrives before the client's real deadline.
+                            with (root / "committed").open("x") as marker:
+                                marker.write("once")
+                            time.sleep(31)
         except BaseException as exc:
             errors.append(exc)
 
-    thread = threading.Thread(target=serve, args=(["0.0.0", "0.0.0", hello["version"]],),
+    thread = threading.Thread(target=serve, args=([("0.0.0", False), ("0.0.0", False),
+                              (hello["version"], False), (hello["version"], True)],),
                               daemon=True)
     thread.start()
     try:
@@ -101,9 +109,12 @@ with tempfile.TemporaryDirectory() as temp:
         assert call("status", mode="auto")["revision"] == 1
         message = call("next", mode="auto", data=dict(revision=1), ok=False)
         assert "execution status may be unknown" in message, message
+        message = call("next", mode="auto", data=dict(revision=1), ok=False, timeout=45)
+        assert "execution status may be unknown" in message, message
         thread.join(timeout=10)
         assert not thread.is_alive() and not errors, errors
-        assert seen == ["next"], seen
+        assert seen == ["next", "next"], seen
+        assert (root / "committed").read_text() == "once"
         assert call("status")["revision"] == 1
     finally:
         listener.close()
