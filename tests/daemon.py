@@ -178,7 +178,36 @@ with tempfile.TemporaryDirectory() as tmp:
         try:
             endpoint_file, = runtime.glob("*/endpoint.json")
             endpoint = json.loads(endpoint_file.read_text())
-            host, port = endpoint["address"].rsplit(":", 1)
+            class PipeStream:
+                def __init__(self, name):
+                    self.file = open(name, "r+b", buffering=0)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.file.close()
+
+                def sendall(self, data):
+                    while data:
+                        n = self.file.write(data)
+                        if not n:
+                            raise OSError("pipe write failed")
+                        data = data[n:]
+
+                def recv(self, size):
+                    return self.file.read(size)
+
+            def connect_raw():
+                if "pipe" in endpoint:
+                    return PipeStream(endpoint["pipe"])
+                if "socket" in endpoint:
+                    stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    stream.settimeout(5)
+                    stream.connect(endpoint["socket"])
+                    return stream
+                host, port = endpoint["address"].rsplit(":", 1)
+                return socket.create_connection((host, int(port)), timeout=5)
 
             def receive_exact(stream, size):
                 data = bytearray()
@@ -191,12 +220,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
             def exchange(stream, op, args):
                 payload = json.dumps(dict(protocol=1, token=endpoint["token"],
-                                          op=op, args=args)).encode()
+                                          op=op, args=args, workspace=endpoint["workspace"])).encode()
                 stream.sendall(struct.pack("!I", len(payload)) + payload)
                 size, = struct.unpack("!I", receive_exact(stream, 4))
                 return json.loads(receive_exact(stream, size))
 
-            with socket.create_connection((host, int(port)), timeout=5) as stream:
+            with connect_raw() as stream:
                 assert exchange(stream, "_hello", {})["ok"]
                 try:
                     response = exchange(stream, "check", dict(revision=4, id="A"))

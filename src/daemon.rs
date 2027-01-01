@@ -1,9 +1,9 @@
 //! Optional per-project local coordinator. The journal remains authoritative.
+use crate::local_transport::{self, Stream};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{
@@ -36,7 +36,7 @@ fn dir(root: &Path) -> Result<PathBuf> {
     let hash = blake3::hash(root.as_os_str().as_encoded_bytes())
         .to_hex()
         .to_string();
-    Ok(home()?.join(hash))
+    Ok(home()?.join(&hash[..24]))
 }
 fn private_dir(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -134,6 +134,12 @@ fn log_event(directory: &Path, event: &str) -> Result<()> {
     Ok(())
 }
 
+fn workspace_id() -> Result<String> {
+    Ok(blake3::hash(root()?.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string())
+}
+
 fn environment_fingerprint() -> String {
     let mut h = blake3::Hasher::new();
     for key in [
@@ -153,14 +159,14 @@ fn environment_fingerprint() -> String {
     }
     h.finalize().to_hex().to_string()
 }
-fn send(s: &mut TcpStream, v: &Value) -> Result<()> {
+fn send(s: &mut Stream, v: &Value) -> Result<()> {
     let data = serde_json::to_vec(v)?;
     ensure!(data.len() <= MAX, "frame too large");
     s.write_all(&(data.len() as u32).to_be_bytes())?;
     s.write_all(&data)?;
     Ok(())
 }
-fn receive(s: &mut TcpStream) -> Result<Value> {
+fn receive(s: &mut Stream) -> Result<Value> {
     let mut len = [0; 4];
     s.read_exact(&mut len)?;
     let n = u32::from_be_bytes(len) as usize;
@@ -171,9 +177,9 @@ fn receive(s: &mut TcpStream) -> Result<Value> {
 }
 // Poll cancellation while a remote operation is running. Preserve partial frames
 // across read timeouts, since TCP may split either the header or body.
-fn receive_controlled(s: &mut TcpStream, control: &crate::mcp::Control) -> Result<Value> {
+fn receive_controlled(s: &mut Stream, control: &crate::mcp::Control) -> Result<Value> {
     s.set_read_timeout(Some(Duration::from_millis(100)))?;
-    fn read_part(s: &mut TcpStream, bytes: &mut [u8], control: &crate::mcp::Control) -> Result<()> {
+    fn read_part(s: &mut Stream, bytes: &mut [u8], control: &crate::mcp::Control) -> Result<()> {
         let mut offset = 0;
         let mut last_progress = Instant::now();
         while offset < bytes.len() {
@@ -209,17 +215,13 @@ fn receive_controlled(s: &mut TcpStream, control: &crate::mcp::Control) -> Resul
     Ok(crate::strict::parse(&bytes)?)
 }
 
-fn remote_control(stream: &TcpStream) -> Result<crate::mcp::Control> {
+fn remote_control(stream: &Stream) -> Result<crate::mcp::Control> {
     let check_stream = stream.try_clone()?;
     let commit_stream = stream.try_clone()?;
     Ok(crate::mcp::Control::remote(
         move || {
             // Detect a cancelled client while waiting for a coordinator lock.
-            check_stream.set_nonblocking(true)?;
-            let mut byte = [0];
-            let result = check_stream.peek(&mut byte);
-            check_stream.set_nonblocking(false)?;
-            match result {
+            match local_transport::peek(&check_stream) {
                 Ok(0) => bail!("request cancelled"),
                 Ok(_) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
@@ -236,7 +238,7 @@ fn remote_control(stream: &TcpStream) -> Result<crate::mcp::Control> {
     ))
 }
 
-fn connect(d: &Path) -> Result<(TcpStream, String)> {
+fn connect(d: &Path) -> Result<(Stream, String)> {
     let p = d.join("endpoint.json");
     ensure!(p.try_exists()?, "daemon endpoint unavailable");
     let mut f = open_private(&p, false)?;
@@ -244,11 +246,8 @@ fn connect(d: &Path) -> Result<(TcpStream, String)> {
     let mut buf = String::new();
     (&mut f).take(4096).read_to_string(&mut buf)?;
     let v: Value = serde_json::from_str(&buf)?;
-    let addr: SocketAddr = v["address"].as_str().context("missing address")?.parse()?;
-    ensure!(addr.ip().is_loopback(), "non-loopback endpoint");
     let token = v["token"].as_str().context("missing token")?.to_owned();
-    let s = TcpStream::connect_timeout(&addr, Duration::from_millis(400))?;
-    s.set_nodelay(true)?;
+    let s = local_transport::connect(d, &v)?;
     s.set_read_timeout(Some(TIMEOUT))?;
     s.set_write_timeout(Some(TIMEOUT))?;
     Ok((s, token))
@@ -297,7 +296,7 @@ pub fn dispatch(op: &str, args: &Value, control: Option<&crate::mcp::Control>) -
             // Negotiate before dispatching any operation.
             send(
                 &mut stream,
-                &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+                &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?,"args":{}}),
             )?;
             let hello = receive(&mut stream)?;
             let compatible = hello["protocol"] == PROTOCOL
@@ -363,7 +362,7 @@ fn response(result: Result<Value>) -> Value {
     }
 }
 fn serve(
-    mut s: TcpStream,
+    mut s: Stream,
     token: String,
     stop: Arc<AtomicBool>,
     started: Instant,
@@ -371,7 +370,7 @@ fn serve(
     gate: Arc<crate::update_coordination::Gate>,
     update_lock: Arc<std::sync::Mutex<Option<File>>>,
 ) -> Result<()> {
-    s.set_nodelay(true)?;
+    local_transport::peer(&s)?;
     s.set_read_timeout(Some(Duration::from_secs(2)))?;
     s.set_write_timeout(Some(TIMEOUT))?;
     let mut authenticated = false;
@@ -388,6 +387,7 @@ fn serve(
             let op = req["op"].as_str().context("missing operation")?;
             if !authenticated {
                 ensure!(op == "_hello", "handshake required");
+                ensure!(req["workspace"] == workspace_id()?, "workspace mismatch");
                 authenticated = true;
                 return Ok(json!({"ready":true,"environment":environment_fingerprint()}));
             }
@@ -462,7 +462,7 @@ fn serve(
                 "_stop" => {
                     stop.store(true, Ordering::SeqCst);
                     // Wake the blocking accept so shutdown can drain workers.
-                    let _ = TcpStream::connect(s.local_addr()?);
+                    let _ = connect(&dir(&root()?)?);
                     Ok(json!({"stopping":true}))
                 }
                 _ => {
@@ -493,7 +493,7 @@ fn foreground() -> Result<()> {
     private_dir(&d)?;
     let lock = open_private(&d.join("daemon.lock"), false)?;
     fs2::FileExt::try_lock_exclusive(&lock).context("daemon already running or starting")?;
-    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let (listener, mut address) = local_transport::bind(&d)?;
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
     let token = blake3::hash(&bytes).to_hex().to_string();
@@ -504,9 +504,9 @@ fn foreground() -> Result<()> {
         fs::remove_file(&endpoint)?;
     }
     let mut file = open_private(&endpoint, true)?;
-    file.write_all(&serde_json::to_vec(
-        &json!({"address":listener.local_addr()?.to_string(),"token":token}),
-    )?)?;
+    address["token"] = json!(token);
+    address["workspace"] = json!(workspace_id()?);
+    file.write_all(&serde_json::to_vec(&address)?)?;
     file.sync_all()?;
     drop(file);
     let _ = log_event(&d, "started");
@@ -557,6 +557,7 @@ fn foreground() -> Result<()> {
     }
     let _ = log_event(&d, "stopped");
     let _ = fs::remove_file(endpoint);
+    local_transport::cleanup(&d);
     drop(lock);
     Ok(())
 }
@@ -564,7 +565,7 @@ fn control(d: &Path, op: &str) -> Result<Value> {
     let (mut s, token) = connect(d)?;
     send(
         &mut s,
-        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?,"args":{}}),
     )?;
     let h = receive(&mut s)?;
     ensure!(
@@ -640,7 +641,7 @@ fn prepare_update(d: &Path, transition: &str, version: Option<&str>) -> Result<V
     let (mut s, token) = connect(d)?;
     send(
         &mut s,
-        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?,"args":{}}),
     )?;
     let hello = receive(&mut s)?;
     ensure!(
@@ -673,7 +674,7 @@ pub fn command(sub: &str) -> Result<Value> {
         "resume" => {
             let receipt = std::env::args().nth(3).context("update receipt required")?;
             let (mut stream, token) = connect(&d)?;
-            send(&mut stream, &json!({"protocol":PROTOCOL,"token":token,"op":"_hello"}))?;
+            send(&mut stream, &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","workspace":workspace_id()?}))?;
             let hello = receive(&mut stream)?;
             ensure!(hello["ok"] == true && hello["version"] == env!("CARGO_PKG_VERSION"), "incompatible daemon");
             send(&mut stream, &json!({"protocol":PROTOCOL,"token":token,"op":"_resume","receipt":receipt}))?;
@@ -714,11 +715,19 @@ pub fn command(sub: &str) -> Result<Value> {
 mod tests {
     use super::*;
 
-    fn pair() -> (TcpStream, TcpStream) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (server, _) = listener.accept().unwrap();
-        (client, server)
+    fn pair() -> (Stream, Stream) {
+        #[cfg(unix)]
+        {
+            Stream::pair().unwrap()
+        }
+        #[cfg(windows)]
+        {
+            let name = format!(r"\\.\pipe\salem-test-{}", std::process::id());
+            let listener = local_transport::Listener::bind(&name).unwrap();
+            let client = Stream::connect(&name).unwrap();
+            let (server, _) = listener.accept().unwrap();
+            (client, server)
+        }
     }
 
     #[test]
@@ -742,7 +751,7 @@ mod tests {
         });
         send(
             &mut client,
-            &json!({"protocol":PROTOCOL,"token":"secret","op":"_hello","args":{}}),
+            &json!({"protocol":PROTOCOL,"token":"secret","op":"_hello","workspace":workspace_id().unwrap(),"args":{}}),
         )
         .unwrap();
         assert_eq!(receive(&mut client).unwrap()["ok"], true);

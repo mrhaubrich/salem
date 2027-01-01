@@ -10,7 +10,10 @@ mod daemon_diagnostics;
 mod daemon_service;
 mod gitops;
 mod guard;
+mod local_transport;
 mod maintenance;
+#[cfg(windows)]
+mod windows_pipe;
 
 mod hooks;
 mod import;

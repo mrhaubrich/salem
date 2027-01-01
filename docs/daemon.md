@@ -116,10 +116,13 @@ Embedded mode uses the caller's environment.
 
 ## Security and limits
 
-The transport is TCP on loopback with a random endpoint token. The endpoint
-file is checked for private ownership and permissions on Unix. The token is
+Unix uses a private domain socket with peer UID verification on both ends.
+Windows uses local named pipes with a current-user SID access list and
+peer SID verification on both ends. Remote pipe clients are rejected.
+The endpoint file is checked for private ownership and permissions on Unix. The token is
 the access credential, so processes running as the same user may be able to
-use it. There is no encryption or independent peer identity verification.
+use it. There is no encryption. Processes running as the same OS user can access the
+endpoint.
 Windows filesystem permissions depend on the user directory's ACLs. Use
 trusted local workspaces and keep runtime files private.
 The server restricts requests to an explicit operation allowlist. Commands

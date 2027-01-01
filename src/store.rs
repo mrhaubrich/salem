@@ -283,7 +283,7 @@ pub(crate) fn run_embedded(
                 | "impact"
                 | "simulate"
         );
-    let cwd = std::env::current_dir()?;
+    let cwd = std::env::current_dir()?.canonicalize()?;
     let base_path = crate::workspace_gate::current_root()?;
     let base = base_path.as_path();
     if op == "versioning" {
