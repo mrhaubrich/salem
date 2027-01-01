@@ -34,8 +34,23 @@ with tempfile.TemporaryDirectory() as tmp:
             child_env["SALEM_RUNTIME_MODE"] = mode
         if extra_env:
             child_env.update(extra_env)
-        p = subprocess.run([exe, *args], input=json.dumps(data) if data is not None else "",
-                           cwd=cwd, env=child_env, text=True, capture_output=True, timeout=20)
+        if os.name == "nt" and args[:1] == ("daemon",):
+            # A background child may inherit pipe handles on Windows. Files
+            # avoid waiting for pipe EOF after the launcher has exited.
+            import uuid
+            stem = base / str(uuid.uuid4())
+            out, err = stem.with_suffix(".out"), stem.with_suffix(".err")
+            with out.open("w+") as stdout, err.open("w+") as stderr:
+                child = subprocess.run([exe, *args], stdin=subprocess.DEVNULL,
+                                       stdout=stdout, stderr=stderr, cwd=cwd,
+                                       env=child_env, text=True, timeout=20)
+                stdout.seek(0)
+                stderr.seek(0)
+                p = subprocess.CompletedProcess(child.args, child.returncode,
+                                                stdout.read(), stderr.read())
+        else:
+            p = subprocess.run([exe, *args], input=json.dumps(data) if data is not None else "",
+                               cwd=cwd, env=child_env, text=True, capture_output=True, timeout=20)
         assert (p.returncode == 0) == ok, (args, mode, p.returncode, p.stdout, p.stderr)
         if ok:
             return json.loads(p.stdout) if parse else p.stdout

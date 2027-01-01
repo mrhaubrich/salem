@@ -150,7 +150,9 @@ jobs:
           python-version: '3.12'
       - run: cargo test --locked
       - run: cargo build --locked
-      - run: python tests/daemon.py
+      - name: Test local daemon
+        timeout-minutes: 5
+        run: python tests/daemon.py
       - run: python tests/acceptance.py
       - run: python tests/workflow_e2e.py
       - run: python tests/stable_rehearsal.py
