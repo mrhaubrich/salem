@@ -17,6 +17,28 @@ Its CPU counter did not change during the one-second idle sample. These are
 single-host observations, including client process startup. Cache hit rate and
 native Windows/macOS resource measurements are not established by this sample.
 
+The native debug CI run [53183543942](https://github.com/mrhaubrich/salem/actions/runs/53183543942)
+also measured 50 tasks, 20 warm status calls and four concurrent clients.
+Times include client process startup. Each row is one hosted runner sample.
+
+| Host | Start / stop (ms) | Embedded / daemon warm median (ms) | Daemon client p95 (ms) | Peak sampled RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Linux | 114 / 114 | 68 / 70 | 4 | 15,580 |
+| macOS ARM64 | 252 / 231 | 224 / 332 | 20 | 9,184 |
+| macOS x86-64 | 178 / 171 | 341 / 467 | 28 | 5,940 |
+| Windows | 127 / 35 | 188 / 443 | 26 | 10,652 |
+
+The one-second idle CPU counter increased by 0 ticks on Linux, 4 ms on
+macOS ARM64, 3 ms on macOS x86-64 and 16 ms on Windows. Windows reported
+3,140 read bytes and 7,750 write bytes over that interval. macOS disk counters
+and cache hit rate remain unavailable. These short samples do not establish
+long-term idle behavior or production limits.
+
+Proposed initial limits for user approval on the same workload are 64 MiB peak
+RSS, two seconds each for startup and shutdown, and 100 ms daemon client p95.
+Reassess using longer idle samples and release builds before treating these as
+enforced limits.
+
 ## Release gates
 
 - Run the current candidate's native CI and artifact audit. Earlier runs do not
