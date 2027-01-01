@@ -764,14 +764,9 @@ mod tests {
         initialize(&db)?;
         db.execute("UPDATE updates SET policy='notify', attempted_at=1000", [])?;
         let stop = std::sync::atomic::AtomicBool::new(false);
-        assert!(refresh_with_cancel(
-            &mut db,
-            1001,
-            true,
-            Some(&stop),
-            Duration::from_secs(1)
-        )
-        .is_err());
+        assert!(
+            refresh_with_cancel(&mut db, 1001, true, Some(&stop), Duration::from_secs(1)).is_err()
+        );
         assert_eq!(State::read(&db)?.attempted_at, Some(1000));
         Ok(())
     }
