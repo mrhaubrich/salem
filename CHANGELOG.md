@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 1.0.0
+
+- Establish the stable CLI, MCP and portable journal workflow. Add a cold-session recovery rehearsal and release artifact audit.
+- Upgrade stock 0.20 skills with guarded rollback. Back up matching sources and journals before upgrading; preserve customized integrations.
+- Provider routing uses the host catalog. The rehearsal uses a fixture and does not certify live model availability.
+
 ## 0.20.0
 
 - Add reproducible local efficiency workloads and paired benchmark reporting via CLI and MCP. Missing measurements remain unknown.

@@ -214,3 +214,7 @@ checks, intent, permissions or cost limits. Review policy evaluations and
 their evidence with the owner. Evaluation does not activate a policy.
 
 For efficiency evaluations, use benchmark-report with paired host measurements. Preserve missing metrics and failed attempts. The local synthetic workload does not establish model savings.
+
+## Stable recovery
+
+After a host change, inspect recovery, intentions and roadmap before claiming work. A plan export contains contracts only. Copy matching sources and the journal for exact recovery, with one writer per plan. Validate release evidence separately from publication.

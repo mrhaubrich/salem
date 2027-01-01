@@ -30,6 +30,8 @@ jobs:
       - run: python3 tests/replan.py
       - run: python3 tests/workflow_e2e.py
       - run: python3 tests/surface.py
+      - run: python3 tests/stable_rehearsal.py
+      - run: python3 tests/stable_readiness.py
       - run: python3 tests/releases.py
       - run: python3 tests/preflight.py
       - run: python3 tests/handoffs.py
@@ -100,7 +102,7 @@ jobs:
           cp -r skills examples dist/salem/
           python3 tests/notices.py
           prior=$(mktemp -d)
-          base=refs/tags/v0.19.0
+          base=refs/tags/v0.20.0
           git archive "$base" | tar -x -C "$prior"
           cargo build --locked --manifest-path "$prior/Cargo.toml" --target-dir "$prior/target"
           python3 tests/package.py --build --previous "$prior/target/debug/salem"
@@ -146,6 +148,8 @@ jobs:
       - run: cargo build --locked
       - run: python tests/acceptance.py
       - run: python tests/workflow_e2e.py
+      - run: python tests/stable_rehearsal.py
+      - run: python tests/stable_readiness.py
       - run: python tests/surface.py
       - run: python tests/decisions.py
       - run: python tests/monorepo.py
@@ -182,37 +186,29 @@ jobs:
             package-report.json
           if-no-files-found: error
 
-  publish:
+  audit-release:
     needs: [check, desktop]
-    if: >-
-      github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM037 SRM038: publish v0.20.0') ||
-       (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      attestations: write
-      id-token: write
-      artifact-metadata: write
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: salem-*
-          path: artifacts
-      - name: Require verified telemetry rollout and roadmap readiness
-        env:
-          VALIDATED: ${{ vars.SALEM_TELEMETRY_VALIDATED_011 }}
-          INGEST_TOKEN: ${{ vars.SALEM_POSTHOG_TOKEN }}
-          INGEST_HOST: ${{ vars.SALEM_POSTHOG_HOST }}
-        run: |
-          test "$VALIDATED" = "true"
-          test "$INGEST_HOST" = "https://us.i.posthog.com"
-          [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
-          cargo build --locked
-          echo '{"plan_id":"roadmap","id":"v0.20.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+          name: salem-linux-x86_64
+          path: artifacts/salem-linux-x86_64
+      - uses: actions/download-artifact@v8
+        with:
+          name: salem-macos-arm64
+          path: artifacts/salem-macos-arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: salem-macos-x86_64
+          path: artifacts/salem-macos-x86_64
+      - uses: actions/download-artifact@v8
+        with:
+          name: salem-windows-x86_64
+          path: artifacts/salem-windows-x86_64
       - name: Verify all four archives and collect release files
         run: |
           set -euo pipefail
@@ -229,6 +225,50 @@ jobs:
           done
           cp scripts/install.sh scripts/install.ps1 release/
           (cd release && sha256sum * > SHA256SUMS)
+          python3 tests/stable_readiness.py --release-dir release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-release-bundle
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+
+  publish:
+    needs: [check, desktop, audit-release]
+    if: >-
+      github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM039 SRM040: publish v1.0.0') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require verified telemetry rollout and roadmap readiness
+        env:
+          VALIDATED: ${{ vars.SALEM_TELEMETRY_VALIDATED_011 }}
+          INGEST_TOKEN: ${{ vars.SALEM_POSTHOG_TOKEN }}
+          INGEST_HOST: ${{ vars.SALEM_POSTHOG_HOST }}
+        run: |
+          test "$VALIDATED" = "true"
+          test "$INGEST_HOST" = "https://us.i.posthog.com"
+          [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
+          cargo build --locked
+          echo '{"plan_id":"roadmap","id":"v1.0.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-release-bundle
+          path: release
+      - name: Recheck verified bundle
+        run: |
+          (cd release && sha256sum -c SHA256SUMS)
+          python3 tests/stable_readiness.py --release-dir release
       - uses: actions/attest@v4
         with:
           subject-path: 'release/*'
@@ -236,6 +276,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.20.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 0.20.0" \
-            --notes "Paired benchmark reporting and reproducible local efficiency measurements, with explicit missing metrics and quality coverage. Upgrade all readers and back up your project before writing new data."
+          gh release create v1.0.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 1.0.0" \
+            --notes "Stable orchestration, cold recovery rehearsal and release artifact auditing. Back up matching sources and journals before upgrading."

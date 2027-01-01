@@ -1119,3 +1119,7 @@ Use `salem benchmark-report --json` or the advanced MCP tool
 `benchmark-report` with `report`. See [BENCHMARKS.md](BENCHMARKS.md) for the
 paired trial schema, local workload and measurement limitations. Reports
 include failed trials in resource totals and preserve missing measurements.
+
+## Stable 1.0.0
+
+Run `python3 tests/stable_rehearsal.py` after a locked build to rehearse cold recovery. The [rehearsal guide](https://github.com/mrhaubrich/salem/blob/v1.0.0/docs/stable-rehearsal.md) describes the limits of the local simulation. Before upgrading, stop writers and back up matching sources and journals. Stock 0.20 skills can be restored on rollback. See the changelog for compatibility details.

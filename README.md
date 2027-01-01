@@ -4,9 +4,11 @@
 
 # Salem
 
-VCS-independent planning for coding agents · Apache-2.0 · Rust 0.19.0
+VCS-independent planning for coding agents · Apache-2.0 · Rust 1.0.0
 
 The cat in the portrait is Salem. He was my cat, and he passed away a couple of years ago. I named this project in his memory. Now, every time I open a terminal and type `salem`, I get to write his name again.
+
+Salem 1.0.0 establishes the stable CLI, MCP and portable journal workflow. See the [stable guide](GUIDE.md#stable-100).
 
 Salem helps coding agents plan tasks, track dependencies, and pick up where they left off. It runs locally, with or without Git.
 
@@ -27,22 +29,22 @@ See [the changelog](CHANGELOG.md) for the 0.19.0 release notes and migration det
 
 Salem 0.7.0 adds [release roadmaps](GUIDE.md#release-roadmaps-in-070). Upgrade all readers before writing schema 9 release events.
 
-## Install Salem 0.19.0
+## Install Salem 1.0.0
 
-**Agent setup** — The 0.19.0 installers below configure detected agents by default.
+**Agent setup** — The 1.0.0 installers below configure detected agents by default.
 
 The installers install the Salem skill and register the local MCP server for supported user profiles. They print each result and path in the terminal without creating an installation log. Restart your agent after setup. For the binary alone, set `SALEM_NO_AGENTS=1` or use PowerShell’s `-NoAgents`. See the [profile paths and recovery instructions](GUIDE.md#installer-agent-setup).
 
-Salem is a local CLI and MCP server. The 0.19.0 package set supports Linux x86-64, macOS Intel and Apple Silicon, and Windows x64. Prebuilt packages need no Rust installation. Before upgrading, stop all Salem writers and agents. Back up the executable, project journal and matching source files, including untracked files, to a separate location. Keep this backup until the new version has been verified. Older binaries cannot read newer journal events.
+Salem is a local CLI and MCP server. The 1.0.0 package set supports Linux x86-64, macOS Intel and Apple Silicon, and Windows x64. Prebuilt packages need no Rust installation. Before upgrading, stop all Salem writers and agents. Back up the executable, project journal and matching source files, including untracked files, to a separate location. Keep this backup until the new version has been verified. Older binaries cannot read newer journal events.
 
-The installer requires explicit confirmation when replacing a different executable. Use the stopped-writers commands below after completing the backup. Stock 0.18 skills can be upgraded. Customized skills and existing client configurations are preserved for review.
+The installer requires explicit confirmation when replacing a different executable. Use the stopped-writers commands below after completing the backup. Stock 0.20 skills can be upgraded. Customized skills and existing client configurations are preserved for review.
 
 ### macOS and Linux
 
 The script selects Apple Silicon or Intel on macOS and x86-64 on Linux. It checks SHA-256 and the version before replacing `~/.local/bin/salem`. No sudo is needed.
 
 ```sh
-curl -fL https://github.com/mrhaubrich/salem/releases/download/v0.19.0/install.sh -o install.sh
+curl -fL https://github.com/mrhaubrich/salem/releases/download/v1.0.0/install.sh -o install.sh
 # Review the script before running it.
 sh install.sh --confirm-stopped  # only after stopping writers and backing up
 export PATH="$HOME/.local/bin:$PATH"
@@ -56,7 +58,7 @@ Keep the PATH change in your shell profile if needed. In fish, use `fish_add_pat
 Use PowerShell on a local NTFS drive. The script installs `salem.exe` in `%LOCALAPPDATA%\Programs\Salem` and adds that directory to your user PATH. No administrator privileges are needed.
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v0.19.0/install.ps1 -OutFile .\install.ps1
+Invoke-WebRequest -Uri https://github.com/mrhaubrich/salem/releases/download/v1.0.0/install.ps1 -OutFile .\install.ps1
 # Review the script before running it.
 .\install.ps1 -ConfirmStopped  # only after stopping writers and backing up
 salem --version
@@ -66,7 +68,7 @@ Use `-InstallDir` for a custom directory, `-NoPath` to skip PATH changes or `-Ve
 
 ### Manual installation and verification
 
-Open the [0.19.0 release](https://github.com/mrhaubrich/salem/releases/tag/v0.19.0) and download `SHA256SUMS` and the archive for your system.
+Open the [1.0.0 release](https://github.com/mrhaubrich/salem/releases/tag/v1.0.0) and download `SHA256SUMS` and the archive for your system.
 
 | System | Archive |
 | --- | --- |

@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['tar','-xzf',archive,'-C',tmp],check=True)
     binary=Path(tmp)/'salem'/exe
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
-    assert version == '0.20.0'
+    assert version == '1.0.0'
     lock = tomllib.loads(Path('Cargo.lock').read_text())
     assert next(package['version'] for package in lock['package'] if package['name'] == 'salem') == version
     assert f'version={version}' in Path('scripts/install.sh').read_text()
@@ -207,7 +207,7 @@ with tempfile.TemporaryDirectory() as tmp:
     custom = upgrade_home/'.claude/skills/salem'
     stock.mkdir(parents=True)
     custom.mkdir(parents=True)
-    previous_skill = Path('src/skill-0.19.md').read_bytes()
+    previous_skill = Path('src/skill-0.20.md').read_bytes()
     (stock/'SKILL.md').write_bytes(previous_skill)
     for name in ('assets/icon.png', 'agents/openai.yaml'):
         target_file = stock/name
