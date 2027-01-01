@@ -87,9 +87,9 @@ except OSError as exc:
 else:
     raise SystemExit("socket accepts another user")
 """
-            subprocess.run(["sudo", "-n", "-u", "nobody", sys.executable, "-c", probe,
+            subprocess.run(["sudo", "-n", "-u", "nobody", sys.executable, "-I", "-c", probe,
                             str(os.geteuid()), str(endpoint_file), endpoint["socket"]],
-                           check=True, timeout=15)
+                           check=True, timeout=15, cwd="/")
     finally:
         call("daemon", "stop")
 
