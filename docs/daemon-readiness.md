@@ -34,8 +34,8 @@ macOS ARM64, 3 ms on macOS x86-64 and 16 ms on Windows. Windows reported
 and cache hit rate remain unavailable. These short samples do not establish
 long-term idle behavior or production limits.
 
-Proposed initial limits for user approval on the same workload are 64 MiB peak
-RSS, two seconds each for startup and shutdown, and 100 ms daemon client p95.
+The user approved initial limits of 64 MiB peak RSS, two seconds each for
+startup and shutdown, and 100 ms daemon client p95 on the same workload.
 Reassess using longer idle samples and release builds before treating these as
 enforced limits.
 
