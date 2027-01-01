@@ -218,12 +218,29 @@ with tempfile.TemporaryDirectory() as tmp:
                     data.extend(chunk)
                 return bytes(data)
 
-            def exchange(stream, op, args):
+            def exchange(stream, op, args, workspace=None):
                 payload = json.dumps(dict(protocol=1, token=endpoint["token"],
-                                          op=op, args=args, workspace=endpoint["workspace"])).encode()
+                                          op=op, args=args, workspace=workspace or endpoint["workspace"])).encode()
                 stream.sendall(struct.pack("!I", len(payload)) + payload)
                 size, = struct.unpack("!I", receive_exact(stream, 4))
                 return json.loads(receive_exact(stream, size))
+
+            with connect_raw() as stream:
+                assert not exchange(stream, "_hello", {}, workspace="wrong-workspace")["ok"]
+            # A malformed endpoint must fail closed even in auto mode.
+            original = endpoint_file.read_bytes()
+            try:
+                bad = dict(endpoint)
+                if "pipe" in bad:
+                    bad["pipe"] = r"\\.\pipe\unrelated"
+                elif "socket" in bad:
+                    bad["socket"] = str(base / "unrelated")
+                else:
+                    bad["address"] = "192.0.2.1:1234"
+                endpoint_file.write_text(json.dumps(bad))
+                call("status", cwd=other, mode="auto", ok=False)
+            finally:
+                endpoint_file.write_bytes(original)
 
             with connect_raw() as stream:
                 assert exchange(stream, "_hello", {})["ok"]

@@ -142,3 +142,19 @@ pub fn cleanup(dir: &Path) {
 }
 #[cfg(windows)]
 pub fn cleanup(_: &Path) {}
+
+/// Wait for a readable Unix socket without changing shared socket options.
+#[cfg(unix)]
+pub fn read_ready(stream: &Stream, timeout_ms: i32) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let result = unsafe { libc::poll(&mut fd, 1, timeout_ms) };
+    if result < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(result > 0)
+}

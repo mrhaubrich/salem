@@ -254,22 +254,33 @@ impl Stream {
     }
     pub fn connect(name: &str) -> io::Result<Self> {
         let name = wide(name);
-        unsafe {
-            if WaitNamedPipeW(name.as_ptr(), 400) == 0 {
-                return Err(last());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            unsafe {
+                if WaitNamedPipeW(name.as_ptr(), 100) != 0 {
+                    let h = CreateFileW(
+                        name.as_ptr(),
+                        0xc0000000,
+                        0,
+                        std::ptr::null_mut(),
+                        3,
+                        0,
+                        std::ptr::null_mut(),
+                    );
+                    if !invalid(h) {
+                        let f = file(h)?;
+                        nonblocking(&f)?;
+                        return Ok(Self::new(f, false));
+                    }
+                }
+                let error = last();
+                // Another client can win the instance after WaitNamedPipeW.
+                // No request has been sent, so retry only this connection race.
+                if !matches!(error.raw_os_error(), Some(231 | 121)) || Instant::now() >= deadline {
+                    return Err(error);
+                }
             }
-            let h = CreateFileW(
-                name.as_ptr(),
-                0xc0000000,
-                0,
-                std::ptr::null_mut(),
-                3,
-                0,
-                std::ptr::null_mut(),
-            );
-            let f = file(h)?;
-            nonblocking(&f)?;
-            Ok(Self::new(f, false))
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
     pub fn peer(&self) -> io::Result<()> {

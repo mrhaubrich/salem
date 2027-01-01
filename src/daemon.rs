@@ -214,8 +214,15 @@ fn read_until(
             !remaining.is_zero(),
             "daemon frame timed out; execution status may be unknown"
         );
-        // Whole milliseconds avoid invalid timeval rounding on macOS.
         let poll = remaining.as_millis().clamp(1, 100) as u64;
+        #[cfg(unix)]
+        match local_transport::read_ready(s, poll as i32) {
+            Ok(true) => (),
+            Ok(false) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        }
+        #[cfg(windows)]
         s.set_read_timeout(Some(Duration::from_millis(poll)))?;
         match s.read(&mut bytes[offset..]) {
             Ok(0) => bail!("daemon closed the connection"),
@@ -289,7 +296,6 @@ fn connect(d: &Path) -> Result<(Stream, String)> {
     let v: Value = serde_json::from_str(&buf)?;
     let token = v["token"].as_str().context("missing token")?.to_owned();
     let s = local_transport::connect(d, &v)?;
-    s.set_read_timeout(Some(TIMEOUT))?;
     s.set_write_timeout(Some(TIMEOUT))?;
     Ok((s, token))
 }
@@ -420,7 +426,6 @@ fn serve(
     update_lock: Arc<std::sync::Mutex<Option<File>>>,
 ) -> Result<()> {
     local_transport::peer(&s)?;
-    s.set_read_timeout(Some(Duration::from_secs(2)))?;
     s.set_write_timeout(Some(TIMEOUT))?;
     let mut authenticated = false;
     loop {
@@ -574,9 +579,13 @@ fn foreground() -> Result<()> {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                if active.load(Ordering::SeqCst) >= 8 {
-                    drop(s);
-                    continue;
+                // Apply backpressure while all workers are busy. Do not drop
+                // an accepted connection that may already contain a request.
+                while active.load(Ordering::SeqCst) >= 8 && !stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if stop.load(Ordering::SeqCst) {
+                    break;
                 }
                 active.fetch_add(1, Ordering::SeqCst);
                 let (t, st, a, log_dir, g, u) = (
