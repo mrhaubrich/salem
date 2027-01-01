@@ -263,24 +263,44 @@ use std::sync::{
 
 // Only one side may win the transition out of pending.
 #[derive(Default)]
-pub(crate) struct Control(AtomicU8);
+pub(crate) struct Control {
+    state: AtomicU8,
+    remote_check: Option<Box<dyn Fn() -> anyhow::Result<()> + Send + Sync>>,
+    remote_commit: Option<Box<dyn Fn() -> anyhow::Result<()> + Send + Sync>>,
+}
 impl Control {
+    pub(crate) fn remote(
+        check: impl Fn() -> anyhow::Result<()> + Send + Sync + 'static,
+        commit: impl Fn() -> anyhow::Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            state: AtomicU8::new(0),
+            remote_check: Some(Box::new(check)),
+            remote_commit: Some(Box::new(commit)),
+        }
+    }
     fn cancel(&self) {
         let _ = self
-            .0
+            .state
             .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst);
     }
     pub(crate) fn check(&self) -> Result<()> {
-        anyhow::ensure!(self.0.load(Ordering::SeqCst) != 1, "request cancelled");
+        anyhow::ensure!(self.state.load(Ordering::SeqCst) != 1, "request cancelled");
+        if let Some(check) = &self.remote_check {
+            check()?;
+        }
         Ok(())
     }
     pub(crate) fn commit(&self) -> Result<()> {
         anyhow::ensure!(
-            self.0
+            self.state
                 .compare_exchange(0, 2, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok(),
             "request cancelled"
         );
+        if let Some(commit) = &self.remote_commit {
+            commit()?;
+        }
         Ok(())
     }
 }

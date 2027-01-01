@@ -206,6 +206,14 @@ pub(crate) fn run_controlled(
     args: &Value,
     control: Option<&crate::mcp::Control>,
 ) -> Result<Value> {
+    crate::daemon::dispatch(op, args, control)
+}
+
+pub(crate) fn run_embedded(
+    op: &str,
+    args: &Value,
+    control: Option<&crate::mcp::Control>,
+) -> Result<Value> {
     if let Some(c) = control {
         c.check()?;
     }

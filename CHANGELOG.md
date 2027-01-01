@@ -1,5 +1,11 @@
 # Salem changelog
 
+## 1.2.0
+
+- Add an optional per-project local daemon with explicit user startup registration and shared core dispatch.
+- Add a project budget ceiling via .salem/runtime.json. Preserve unconfigured project routing.
+- See [daemon operations](docs/daemon.md) for runtime selection, security and compatibility limits.
+
 ## 1.1.0
 
 - Restrict model advice by qualitative budget across CLI, MCP, preflight and bulk previews. Preserve unconfigured routing and independent review.

@@ -53,6 +53,7 @@ jobs:
       - run: python3 tests/usage.py
       - run: python3 tests/features.py
       - run: python3 tests/runtime.py
+      - run: python3 tests/daemon.py
       - run: python3 tests/advanced.py
       - run: python3 tests/migration.py
       - run: python3 tests/planning.py
@@ -149,6 +150,7 @@ jobs:
           python-version: '3.12'
       - run: cargo test --locked
       - run: cargo build --locked
+      - run: python tests/daemon.py
       - run: python tests/acceptance.py
       - run: python tests/workflow_e2e.py
       - run: python tests/stable_rehearsal.py
@@ -244,7 +246,7 @@ jobs:
     needs: [check, desktop, audit-release]
     if: >-
       github.repository == 'mrhaubrich/salem' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM041 SRM042 SRM043 SRM044: publish v1.1.0') ||
+      ((github.event_name == 'push' && github.event.head_commit.message == 'SRM045 SRM046 SRM047 SRM048 SRM049 SRM050 SRM051 SRM052 SRM053 SRM054 SRM055: publish v1.2.0') ||
        (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -266,7 +268,7 @@ jobs:
           test "$INGEST_HOST" = "https://us.i.posthog.com"
           [[ "$INGEST_TOKEN" =~ ^phc_[a-zA-Z0-9_]{16,128}$ ]]
           cargo build --locked
-          echo '{"plan_id":"roadmap","id":"v1.1.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
+          echo '{"plan_id":"roadmap","id":"v1.2.0"}' | target/debug/salem roadmap --json | jq -e '.releases[0].status == "ready"'
       - uses: actions/download-artifact@v8
         with:
           name: verified-release-bundle
@@ -282,6 +284,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.1.0 release/* --target "$GITHUB_SHA" \
-            --title "Salem 1.1.0" \
-            --notes "Qualitative model budgets and reusable implementation recipes. Upgrade all advising clients before relying on budgets. Back up matching sources and journals before upgrading."
+          gh release create v1.2.0 release/* --target "$GITHUB_SHA" \
+            --title "Salem 1.2.0" \
+            --notes "Optional local daemon and guided project budgets. Review daemon compatibility and back up matching sources and journals before upgrading."

@@ -28,7 +28,7 @@ def require(condition, message):
 
 def contracts():
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
-    require(version == "1.1.0", "Unexpected stable version")
+    require(version == "1.2.0", "Unexpected stable version")
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
     require([p["version"] for p in lock["package"] if p["name"] == "salem"] == [version],
             "Lockfile version mismatch")

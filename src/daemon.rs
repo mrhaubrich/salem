@@ -1,0 +1,625 @@
+//! Optional per-project local coordinator. The journal remains authoritative.
+use anyhow::{bail, ensure, Context, Result};
+use serde_json::{json, Value};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+
+const PROTOCOL: u64 = 1;
+const MAX: usize = 8 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+fn root() -> Result<PathBuf> {
+    Ok(std::env::current_dir()?.canonicalize()?)
+}
+fn home() -> Result<PathBuf> {
+    let base = std::env::var_os("SALEM_DAEMON_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|p| PathBuf::from(p).join(".local/state/salem/daemon"))
+        })
+        .context("daemon home unavailable")?;
+    ensure!(base.is_absolute(), "daemon home must be absolute");
+    Ok(base)
+}
+fn dir(root: &Path) -> Result<PathBuf> {
+    let hash = blake3::hash(root.as_os_str().as_encoded_bytes())
+        .to_hex()
+        .to_string();
+    Ok(home()?.join(hash))
+}
+fn private_dir(path: &Path) -> Result<()> {
+    if !path.exists() {
+        let mut b = fs::DirBuilder::new();
+        b.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        b.create(path)?;
+    }
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_dir() && !meta.file_type().is_symlink(),
+        "unsafe daemon directory"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+            "daemon directory must be private"
+        );
+    }
+    Ok(())
+}
+fn open_private(path: &Path, create_new: bool) -> Result<File> {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        ensure!(
+            meta.is_file() && !meta.file_type().is_symlink(),
+            "unsafe runtime file"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            ensure!(
+                meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+                "runtime file must be private"
+            );
+        }
+    }
+    let mut o = OpenOptions::new();
+    o.read(true)
+        .write(true)
+        .create(!create_new)
+        .create_new(create_new);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = o.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+            "unsafe opened runtime file"
+        );
+    }
+    Ok(file)
+}
+fn environment_fingerprint() -> String {
+    let mut h = blake3::Hasher::new();
+    for key in [
+        "SALEM_MODEL_BUDGET",
+        "SALEM_TRUST",
+        "HOME",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "XDG_CONFIG_HOME",
+        "PATH",
+    ] {
+        h.update(key.as_bytes());
+        if let Some(value) = std::env::var_os(key) {
+            h.update(value.as_encoded_bytes());
+        }
+        h.update(&[0]);
+    }
+    h.finalize().to_hex().to_string()
+}
+fn send(s: &mut TcpStream, v: &Value) -> Result<()> {
+    let data = serde_json::to_vec(v)?;
+    ensure!(data.len() <= MAX, "frame too large");
+    s.write_all(&(data.len() as u32).to_be_bytes())?;
+    s.write_all(&data)?;
+    Ok(())
+}
+fn receive(s: &mut TcpStream) -> Result<Value> {
+    let mut len = [0; 4];
+    s.read_exact(&mut len)?;
+    let n = u32::from_be_bytes(len) as usize;
+    ensure!(n <= MAX, "frame too large");
+    let mut data = vec![0; n];
+    s.read_exact(&mut data)?;
+    Ok(crate::strict::parse(&data)?)
+}
+// Poll cancellation while a remote operation is running. Preserve partial frames
+// across read timeouts, since TCP may split either the header or body.
+fn receive_controlled(s: &mut TcpStream, control: &crate::mcp::Control) -> Result<Value> {
+    s.set_read_timeout(Some(Duration::from_millis(100)))?;
+    fn read_part(s: &mut TcpStream, bytes: &mut [u8], control: &crate::mcp::Control) -> Result<()> {
+        let mut offset = 0;
+        let mut last_progress = Instant::now();
+        while offset < bytes.len() {
+            control.check()?;
+            match s.read(&mut bytes[offset..]) {
+                Ok(0) => bail!("daemon closed the connection"),
+                Ok(n) => {
+                    offset += n;
+                    last_progress = Instant::now();
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    ensure!(
+                        last_progress.elapsed() < TIMEOUT,
+                        "daemon response timed out; execution status may be unknown"
+                    );
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+    let mut len = [0; 4];
+    read_part(s, &mut len, control)?;
+    let n = u32::from_be_bytes(len) as usize;
+    ensure!(n <= MAX, "frame too large");
+    let mut bytes = vec![0; n];
+    read_part(s, &mut bytes, control)?;
+    Ok(crate::strict::parse(&bytes)?)
+}
+
+fn remote_control(stream: &TcpStream) -> Result<crate::mcp::Control> {
+    let check_stream = stream.try_clone()?;
+    let commit_stream = stream.try_clone()?;
+    Ok(crate::mcp::Control::remote(
+        move || {
+            // Detect a cancelled client while waiting for a coordinator lock.
+            check_stream.set_nonblocking(true)?;
+            let mut byte = [0];
+            let result = check_stream.peek(&mut byte);
+            check_stream.set_nonblocking(false)?;
+            match result {
+                Ok(0) => bail!("request cancelled"),
+                Ok(_) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
+                Err(e) => Err(e.into()),
+            }
+        },
+        move || {
+            let mut stream = commit_stream.try_clone()?;
+            send(&mut stream, &json!({"kind":"commit"}))?;
+            let ack = receive(&mut stream)?;
+            ensure!(ack["commit"] == true, "request cancelled");
+            Ok(())
+        },
+    ))
+}
+
+fn connect(d: &Path) -> Result<(TcpStream, String)> {
+    let p = d.join("endpoint.json");
+    ensure!(p.try_exists()?, "daemon endpoint unavailable");
+    let mut f = open_private(&p, false)?;
+    // Opening a missing endpoint must never create one.
+    let mut buf = String::new();
+    (&mut f).take(4096).read_to_string(&mut buf)?;
+    let v: Value = serde_json::from_str(&buf)?;
+    let addr: SocketAddr = v["address"].as_str().context("missing address")?.parse()?;
+    ensure!(addr.ip().is_loopback(), "non-loopback endpoint");
+    let token = v["token"].as_str().context("missing token")?.to_owned();
+    let s = TcpStream::connect_timeout(&addr, Duration::from_millis(400))?;
+    s.set_nodelay(true)?;
+    s.set_read_timeout(Some(TIMEOUT))?;
+    s.set_write_timeout(Some(TIMEOUT))?;
+    Ok((s, token))
+}
+fn remote_allowed(op: &str) -> bool {
+    matches!(
+        op,
+        "health"
+            | "status"
+            | "audit"
+            | "changes"
+            | "roadmap"
+            | "plan"
+            | "next"
+            | "claim"
+            | "checkpoint"
+            | "progress"
+            | "block"
+            | "unblock"
+    )
+}
+
+pub fn dispatch(op: &str, args: &Value, control: Option<&crate::mcp::Control>) -> Result<Value> {
+    let mode = std::env::var("SALEM_RUNTIME_MODE").unwrap_or_else(|_| "embedded".into());
+    ensure!(
+        matches!(mode.as_str(), "auto" | "embedded" | "daemon"),
+        "invalid runtime mode"
+    );
+    // Host-sensitive operations always execute in the caller.
+    if !remote_allowed(op) || (op == "claim" && args.get("base").is_some()) {
+        if mode == "daemon" {
+            bail!("operation requires embedded execution");
+        }
+        return crate::store::run_embedded(op, args, control);
+    }
+    if mode == "embedded" {
+        return crate::store::run_embedded(op, args, control);
+    }
+    let d = dir(&root()?)?;
+    // Probe without creating runtime files. Only fallback before sending a request.
+    let available = connect(&d);
+    match available {
+        Err(_) if mode == "auto" => crate::store::run_embedded(op, args, control),
+        Err(_) => bail!("daemon unavailable"),
+        Ok((mut stream, token)) => {
+            // Negotiate before dispatching any operation.
+            send(
+                &mut stream,
+                &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+            )?;
+            let hello = receive(&mut stream)?;
+            let compatible = hello["protocol"] == PROTOCOL
+                && hello["version"] == env!("CARGO_PKG_VERSION")
+                && hello["ok"] == true
+                && hello["result"]["environment"] == environment_fingerprint();
+            if !compatible {
+                if mode == "auto" {
+                    return crate::store::run_embedded(op, args, control);
+                }
+                bail!("incompatible daemon or runtime environment");
+            }
+            if let Some(c) = control {
+                c.check()?;
+            }
+            send(
+                &mut stream,
+                &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":args,"controlled":control.is_some()}),
+            )?;
+            let reply = if let Some(c) = control {
+                let first = receive_controlled(&mut stream, c)?;
+                if first["kind"] == "commit" {
+                    let committed = c.commit();
+                    let ack = send(&mut stream, &json!({"commit":committed.is_ok()}));
+                    committed?;
+                    ack.context(
+                        "daemon commit acknowledgement failed; execution status may be unknown",
+                    )?;
+                    receive_controlled(&mut stream, c)
+                        .context("daemon response unavailable; execution status may be unknown")?
+                } else {
+                    first
+                }
+            } else {
+                receive(&mut stream)
+                    .context("daemon response unavailable; execution status may be unknown")?
+            };
+            ensure!(
+                reply["protocol"] == PROTOCOL && reply["version"] == env!("CARGO_PKG_VERSION"),
+                "incompatible response; execution status may be unknown"
+            );
+            if reply["ok"] != true {
+                bail!(
+                    "{}",
+                    reply["error"].as_str().unwrap_or("daemon operation failed")
+                );
+            }
+            if let Some(c) = control {
+                c.check()?;
+            }
+            Ok(reply["result"].clone())
+        }
+    }
+}
+fn response(result: Result<Value>) -> Value {
+    match result {
+        Ok(v) => {
+            json!({"protocol":PROTOCOL,"version":env!("CARGO_PKG_VERSION"),"ok":true,"result":v})
+        }
+        Err(e) => {
+            json!({"protocol":PROTOCOL,"version":env!("CARGO_PKG_VERSION"),"ok":false,"error":e.to_string()})
+        }
+    }
+}
+fn serve(
+    mut s: TcpStream,
+    token: String,
+    stop: Arc<AtomicBool>,
+    started: Instant,
+    active: Arc<AtomicUsize>,
+) -> Result<()> {
+    s.set_nodelay(true)?;
+    s.set_read_timeout(Some(Duration::from_secs(2)))?;
+    s.set_write_timeout(Some(TIMEOUT))?;
+    let mut authenticated = false;
+    loop {
+        let req = match receive(&mut s) {
+            Ok(v) => v,
+            Err(_) => return Ok(()),
+        };
+        if req["token"] != token {
+            return Ok(());
+        }
+        let result = (|| {
+            ensure!(req["protocol"] == PROTOCOL, "incompatible protocol");
+            let op = req["op"].as_str().context("missing operation")?;
+            if !authenticated {
+                ensure!(op == "_hello", "handshake required");
+                authenticated = true;
+                return Ok(json!({"ready":true,"environment":environment_fingerprint()}));
+            }
+            match op {
+                "_status" => Ok(
+                    json!({"available":true,"compatible":true,"version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"uptime_seconds":started.elapsed().as_secs(),"active_operations":active.load(Ordering::SeqCst).saturating_sub(1),"protocol":PROTOCOL,"maintenance":crate::maintenance::status()}),
+                ),
+                "_stop" => {
+                    stop.store(true, Ordering::SeqCst);
+                    // Wake the blocking accept so shutdown can drain workers.
+                    let _ = TcpStream::connect(s.local_addr()?);
+                    Ok(json!({"stopping":true}))
+                }
+                _ => {
+                    ensure!(!stop.load(Ordering::SeqCst), "daemon stopping");
+                    ensure!(remote_allowed(op), "operation requires embedded execution");
+                    ensure!(
+                        op != "claim" || req["args"].get("base").is_none(),
+                        "Git assignments require embedded execution"
+                    );
+                    let control = if req["controlled"] == true {
+                        Some(remote_control(&s)?)
+                    } else {
+                        None
+                    };
+                    crate::store::run_embedded(op, &req["args"], control.as_ref())
+                }
+            }
+        })();
+        send(&mut s, &response(result))?;
+        if authenticated && req["op"] != "_hello" {
+            return Ok(());
+        }
+    }
+}
+fn foreground() -> Result<()> {
+    let d = dir(&root()?)?;
+    private_dir(&d)?;
+    let lock = open_private(&d.join("daemon.lock"), false)?;
+    fs2::FileExt::try_lock_exclusive(&lock).context("daemon already running or starting")?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes).map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
+    let token = blake3::hash(&bytes).to_hex().to_string();
+    let endpoint = d.join("endpoint.json");
+    // Only the lock owner replaces stale endpoint data.
+    if endpoint.exists() {
+        let _ = open_private(&endpoint, false)?;
+        fs::remove_file(&endpoint)?;
+    }
+    let mut file = open_private(&endpoint, true)?;
+    file.write_all(&serde_json::to_vec(
+        &json!({"address":listener.local_addr()?.to_string(),"token":token}),
+    )?)?;
+    file.sync_all()?;
+    drop(file);
+    let stop = Arc::new(AtomicBool::new(false));
+    let active = Arc::new(AtomicUsize::new(0));
+    let started = Instant::now();
+    let maintenance_stop = stop.clone();
+    let maintenance = std::thread::spawn(move || crate::maintenance::run(&maintenance_stop));
+    let mut workers = Vec::new();
+    while !stop.load(Ordering::SeqCst) {
+        workers.retain(|w: &std::thread::JoinHandle<()>| !w.is_finished());
+        match listener.accept() {
+            Ok((s, _)) => {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                if active.load(Ordering::SeqCst) >= 8 {
+                    drop(s);
+                    continue;
+                }
+                active.fetch_add(1, Ordering::SeqCst);
+                let (t, st, a) = (token.clone(), stop.clone(), active.clone());
+                workers.push(std::thread::spawn(move || {
+                    let _ = serve(s, t, st, started, a.clone());
+                    a.fetch_sub(1, Ordering::SeqCst);
+                }));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    drop(listener);
+    stop.store(true, Ordering::SeqCst);
+    maintenance.thread().unpark();
+    let _ = maintenance.join();
+    for worker in workers {
+        let _ = worker.join();
+    }
+    let _ = fs::remove_file(endpoint);
+    drop(lock);
+    Ok(())
+}
+fn control(d: &Path, op: &str) -> Result<Value> {
+    let (mut s, token) = connect(d)?;
+    send(
+        &mut s,
+        &json!({"protocol":PROTOCOL,"token":token,"op":"_hello","args":{}}),
+    )?;
+    let h = receive(&mut s)?;
+    ensure!(
+        h["ok"] == true && h["protocol"] == PROTOCOL && h["version"] == env!("CARGO_PKG_VERSION"),
+        "incompatible daemon"
+    );
+    if op == "_hello" {
+        return Ok(json!({"available":true,"compatible":true,"version":h["version"]}));
+    }
+    send(
+        &mut s,
+        &json!({"protocol":PROTOCOL,"token":token,"op":op,"args":{}}),
+    )?;
+    let v = receive(&mut s)?;
+    ensure!(v["ok"] == true, "daemon control failed");
+    Ok(v["result"].clone())
+}
+fn start(d: &Path) -> Result<Value> {
+    if let Ok(v) = control(d, "_status") {
+        return Ok(v);
+    }
+    private_dir(d)?;
+    let exe = std::env::current_exe()?;
+    let log = open_private(&d.join("daemon.log"), false)?;
+    // Bound log growth before each launch.
+    if log.metadata()?.len() > 1024 * 1024 {
+        log.set_len(0)?;
+    }
+    let mut child = Command::new(exe)
+        .args(["daemon", "foreground"])
+        .current_dir(root()?)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Ok(v) = control(d, "_status") {
+            return Ok(v);
+        }
+        if let Some(status) = child.try_wait()? {
+            // A simultaneous starter may have won the lock.
+            if let Ok(v) = control(d, "_status") {
+                return Ok(v);
+            }
+            bail!("daemon startup failed ({status}); inspect daemon logs");
+        }
+        ensure!(Instant::now() < deadline, "daemon startup timed out");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+fn stop(d: &Path) -> Result<Value> {
+    if control(d, "_hello").is_err() {
+        return Ok(json!({"available":false}));
+    }
+    control(d, "_stop")?;
+    let deadline = Instant::now() + Duration::from_secs(35);
+    loop {
+        let lock = open_private(&d.join("daemon.lock"), false)?;
+        if fs2::FileExt::try_lock_exclusive(&lock).is_ok() {
+            break;
+        }
+        ensure!(Instant::now() < deadline, "daemon shutdown timed out");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(json!({"available":false}))
+}
+pub fn command(sub: &str) -> Result<Value> {
+    let r = root()?;
+    let d = dir(&r)?;
+    match sub {
+        "foreground" => {
+            foreground()?;
+            Ok(json!({"stopped":true}))
+        }
+        "start" => start(&d),
+        "stop" => stop(&d),
+        "restart" => {
+            stop(&d)?;
+            start(&d)
+        }
+        "status" => {
+            Ok(control(&d, "_status").unwrap_or(json!({"available":false,"compatible":false})))
+        }
+        "doctor" => Ok(
+            json!({"status":control(&d,"_status").unwrap_or(json!({"available":false,"compatible":false})),"protocol":PROTOCOL,"transport":"loopback_token","storage":"journal_and_sqlite_snapshot"}),
+        ),
+        "logs" => {
+            let mut s = String::new();
+            if d.join("daemon.log").exists() {
+                open_private(&d.join("daemon.log"), false)?
+                    .take(1024 * 1024)
+                    .read_to_string(&mut s)?;
+            }
+            Ok(json!({"logs":s}))
+        }
+        "enable" | "disable" => {
+            crate::daemon_service::configure(sub == "enable", &std::env::current_exe()?, &r)?;
+            Ok(json!({"autostart":sub=="enable"}))
+        }
+        _ => bail!("daemon start|stop|restart|status|enable|disable|logs|doctor|foreground"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        (client, server)
+    }
+
+    #[test]
+    fn daemon_rejects_host_sensitive_operations() {
+        assert!(remote_allowed("health"));
+        for op in ["check", "complete", "finish", "artifacts"] {
+            assert!(!remote_allowed(op), "{op}");
+        }
+        let (mut client, server) = pair();
+        let worker = std::thread::spawn(move || {
+            serve(
+                server,
+                "secret".into(),
+                Arc::new(AtomicBool::new(false)),
+                Instant::now(),
+                Arc::new(AtomicUsize::new(1)),
+            )
+            .unwrap();
+        });
+        send(
+            &mut client,
+            &json!({"protocol":PROTOCOL,"token":"secret","op":"_hello","args":{}}),
+        )
+        .unwrap();
+        assert_eq!(receive(&mut client).unwrap()["ok"], true);
+        send(
+            &mut client,
+            &json!({"protocol":PROTOCOL,"token":"secret","op":"check","args":{}}),
+        )
+        .unwrap();
+        let response = receive(&mut client).unwrap();
+        assert_eq!(response["ok"], false);
+        assert!(response["error"].as_str().unwrap().contains("embedded"));
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn remote_commit_requires_acknowledgement() {
+        for allowed in [false, true] {
+            let (mut client, server) = pair();
+            let worker = std::thread::spawn(move || {
+                let control = remote_control(&server).unwrap();
+                control.check().unwrap();
+                control.commit().is_ok()
+            });
+            assert_eq!(receive(&mut client).unwrap()["kind"], "commit");
+            send(&mut client, &json!({"commit":allowed})).unwrap();
+            assert_eq!(worker.join().unwrap(), allowed);
+        }
+    }
+
+    #[test]
+    fn disconnected_client_cannot_commit() {
+        let (client, server) = pair();
+        drop(client);
+        let control = remote_control(&server).unwrap();
+        assert!(control.commit().is_err());
+    }
+}

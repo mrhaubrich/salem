@@ -536,6 +536,16 @@ fn take_notice(db: &mut Connection, now: i64) -> Result<Option<String>> {
     Ok((inserted == 1).then(|| format!("Salem {version} is available. {RELEASES}")))
 }
 
+/// Scheduled discovery respects the existing per-user update policy.
+pub(crate) fn background_check() -> Result<()> {
+    if let Some(mut db) = open_profile(false, true)? {
+        if State::read(&db)?.policy.automatic() {
+            refresh(&mut db, clock()?, true)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

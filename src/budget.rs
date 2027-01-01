@@ -33,6 +33,25 @@ impl Budget {
                 limits.push(limit);
             }
         }
+        // A project may set a durable ceiling without changing other projects.
+        if let Ok(cwd) = std::env::current_dir() {
+            if let Some(root) = cwd.ancestors().find(|p| p.join(".salem").is_dir()) {
+                let path = root.join(".salem/runtime.json");
+                match std::fs::symlink_metadata(&path) {
+                    Ok(meta) => {
+                        ensure!(meta.is_file(), "unsafe runtime configuration");
+                        let data = std::fs::read(&path)?;
+                        ensure!(data.len() <= 4096, "runtime configuration too large");
+                        let config = crate::strict::parse(&data)?;
+                        if let Some(value) = config.get("budget") {
+                            limits.push(serde_json::from_value(value.clone())?);
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
         Ok(limits.into_iter().min())
     }
 

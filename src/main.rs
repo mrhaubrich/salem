@@ -5,8 +5,11 @@ mod cache;
 mod calibration;
 mod client;
 mod combine;
+mod daemon;
+mod daemon_service;
 mod gitops;
 mod guard;
+mod maintenance;
 
 mod hooks;
 mod import;
@@ -82,9 +85,10 @@ fn main() -> Result<()> {
         op = format!("migration-{sub}");
     }
     match op.as_str(){
+        "daemon"=>println!("{}",daemon::command(&std::env::args().nth(2).unwrap_or_default())?),
         "telemetry"=>telemetry::command(&std::env::args().nth(2).unwrap_or_default())?,
         "--version"|"-V"=>println!("salem {}",env!("CARGO_PKG_VERSION")),
-        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: benchmark-report | policy-evaluate | update | upgrade-skill DIR | rollback-skill DIR | guard | telemetry enable|enable-execution|observe|report|retention|disable|status|inspect | knowledge | recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
+        ""|"help"|"--help"|"-h"=>println!("salem plan | start | progress | finish | resume | health | revise | mcp --everyday\nAdvanced: daemon start|stop|restart|status|enable|disable|logs|doctor|foreground | benchmark-report | policy-evaluate | update | upgrade-skill DIR | rollback-skill DIR | guard | telemetry enable|enable-execution|observe|report|retention|disable|status|inspect | knowledge | recalculate | intention | intentions | recovery | artifacts | handoff | preflight | roadmap | release-set | release-record | --version | install-skill DIR | remove-skill DIR | draft | advise | status | detect | migrate | import | rollback | queue | batch | isolate | review-work | hook | intent | reconcile | patch | simulate | migration status|preview|rollback | optimize | capabilities | attest | proof-export | proof-import | projects | combine | sync-export | sync-preview | sync-apply | context | decisions | impact | preview | invalidate | validate | revise | takeover | mcp | plan | next | claim | checkpoint | complete | check | versioning | export-plan | changes | refresh | resolve | git-changes | merge-preview | reimport | audit | verify | block | unblock\nMutations read JSON on stdin. Use project root."),
         "upgrade-skill"|"rollback-skill"=>{let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;println!("{}",install::transition(std::path::Path::new(&path),op=="rollback-skill")?);},
         "install-skill"|"remove-skill"=>{
             let path=std::env::args_os().nth(2).ok_or_else(||anyhow::anyhow!("missing skills directory"))?;
