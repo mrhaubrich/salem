@@ -331,7 +331,7 @@ const CURL: &str = r"C:\Windows\System32\curl.exe";
 #[cfg(not(windows))]
 const CURL: &str = "/usr/bin/curl";
 
-fn fetch() -> Result<String> {
+fn fetch(cancel: Option<&std::sync::atomic::AtomicBool>) -> Result<String> {
     if fixture() {
         return parse_release(std::env::var("SALEM_UPDATE_TEST_RELEASE")?.as_bytes());
     }
@@ -365,28 +365,73 @@ fn fetch() -> Result<String> {
             .env("WINDIR", r"C:\Windows")
             .creation_flags(0x08000000);
     }
-    let mut child = command
+    let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let mut output = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .context("missing release response stream")?
-        .take(MAX_RESPONSE + 1)
-        .read_to_end(&mut output);
-    if read.is_err() || output.len() as u64 > MAX_RESPONSE {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    read?;
-    ensure!(status.success(), "release check unavailable");
+    let output = collect_release(child, cancel, Duration::from_secs(30))?;
     parse_release(&output)
 }
 
+fn collect_release(
+    mut child: std::process::Child,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    timeout: Duration,
+) -> Result<Vec<u8>> {
+    use std::sync::atomic::Ordering;
+    let stdout = child
+        .stdout
+        .take()
+        .context("missing release response stream")?;
+    // Drain concurrently so a full pipe cannot prevent cancellation or timeout.
+    let reader = std::thread::spawn(move || {
+        let mut output = Vec::new();
+        stdout
+            .take(MAX_RESPONSE + 1)
+            .read_to_end(&mut output)
+            .map(|_| output)
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) || start.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            anyhow::bail!("release check cancelled or timed out");
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(error.into());
+            }
+        }
+    };
+    let output = reader
+        .join()
+        .map_err(|_| anyhow::anyhow!("release reader failed"))??;
+    ensure!(status.success(), "release check unavailable");
+    ensure!(
+        output.len() as u64 <= MAX_RESPONSE,
+        "release response too large"
+    );
+    Ok(output)
+}
+
 fn refresh(db: &mut Connection, now: i64, automatic: bool) -> Result<(State, &'static str)> {
+    refresh_with_cancel(db, now, automatic, None)
+}
+
+fn refresh_with_cancel(
+    db: &mut Connection,
+    now: i64,
+    automatic: bool,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(State, &'static str)> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let state = State::read(&tx)?;
     if state.policy == Policy::Disabled
@@ -400,7 +445,11 @@ fn refresh(db: &mut Connection, now: i64, automatic: bool) -> Result<(State, &'s
     tx.execute("UPDATE updates SET attempted_at = ? WHERE id = 1", [now])?;
     tx.commit()?;
     // Reserve the lookup before leaving the transaction so concurrent starts share a check.
-    let fetched = fetch().ok();
+    let fetched = fetch(cancel).ok();
+    ensure!(
+        !cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst)),
+        "background update check cancelled"
+    );
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let state = State::read(&tx)?;
     let source = if state.policy == Policy::Disabled {
@@ -662,10 +711,10 @@ pub(crate) fn cached_status() -> Result<Value> {
 }
 
 /// Scheduled discovery respects the existing per-user update policy.
-pub(crate) fn background_check() -> Result<()> {
+pub(crate) fn background_check(stop: &std::sync::atomic::AtomicBool) -> Result<()> {
     if let Some(mut db) = open_profile(false, true)? {
         if State::read(&db)?.policy.automatic() {
-            refresh(&mut db, clock()?, true)?;
+            refresh_with_cancel(&mut db, clock()?, true, Some(stop))?;
         }
     }
     Ok(())
@@ -674,6 +723,25 @@ pub(crate) fn background_check() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn release_reader_cancels_and_times_out_without_waiting_for_child() {
+        use std::sync::atomic::AtomicBool;
+        let child = || {
+            Command::new("/bin/sleep")
+                .arg("10")
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let start = std::time::Instant::now();
+        assert!(
+            collect_release(child(), Some(&AtomicBool::new(true)), Duration::from_secs(30)).is_err()
+        );
+        assert!(collect_release(child(), None, Duration::from_millis(30)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
 
     #[test]
     fn notices_are_deduplicated_by_stable_version() -> Result<()> {

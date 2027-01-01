@@ -72,6 +72,7 @@ struct Schedule {
     next: Duration,
     running: bool,
     update: Option<serde_json::Value>,
+    validation_error: Option<&'static str>,
 }
 
 fn delay(failures: u32) -> Duration {
@@ -116,11 +117,17 @@ pub fn status() -> serde_json::Value {
     serde_json::json!({"id":UPDATE.id,"runs":state.runs,"consecutive_failures":state.failures,
         "last_error":state.last_error,"running":state.running,"interval_seconds":UPDATE.interval.as_secs(),
         "timeout_seconds":UPDATE.timeout.as_secs(),"dependencies":UPDATE.dependencies,
-        "workers":UPDATE.workers,"side_effects":UPDATE.side_effects,"update":state.update})
+        "workers":UPDATE.workers,"side_effects":UPDATE.side_effects,"update":state.update,
+        "validation_error":state.validation_error})
 }
 
 pub fn run(stop: &AtomicBool) {
-    if validate_services(&[&UPDATE], 1).is_err() {
+    if let Err(error) = validate_services(&[&UPDATE], 1) {
+        STATUS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .validation_error = Some(error);
         return;
     }
     let started = Instant::now();
@@ -135,7 +142,15 @@ pub fn run(stop: &AtomicBool) {
         if due {
             // Discovery enforces user policy and its own bounded I/O timeout.
             // A disabled policy performs no network I/O.
-            let failed = crate::updates::background_check().is_err();
+            let failed = crate::updates::background_check(stop).is_err();
+            if stop.load(Ordering::SeqCst) {
+                STATUS
+                    .get_or_init(Default::default)
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .running = false;
+                break;
+            }
             let update = crate::updates::cached_status().ok();
             let mut state = STATUS
                 .get_or_init(Default::default)
