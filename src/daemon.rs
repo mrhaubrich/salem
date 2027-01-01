@@ -594,8 +594,17 @@ fn serve(
                 }
                 "_stop" => {
                     stop.store(true, Ordering::SeqCst);
-                    // Wake the blocking accept so shutdown can drain workers.
-                    let _ = connect(&dir(&root()?)?);
+                    // Keep the wake connection open until accept consumes it.
+                    // Windows can otherwise discard a disconnected pipe before
+                    // ConnectNamedPipe sees it and block on the next instance.
+                    if let Ok((mut wake, _)) = connect(&dir(&root()?)?) {
+                        let _ = read_until(
+                            &mut wake,
+                            &mut [0],
+                            Instant::now() + Duration::from_secs(2),
+                            None,
+                        );
+                    }
                     Ok(json!({"stopping":true}))
                 }
                 _ => {

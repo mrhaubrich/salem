@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as temp:
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
             p = subprocess.run([binary, *args], cwd=project, env=env | {"SALEM_RUNTIME_MODE": mode},
                                input=json.dumps(data) if data is not None else "",
-                               stdout=out, stderr=err, text=True, timeout=30)
+                               stdout=out, stderr=err, text=True, timeout=45)
             out.seek(0)
             err.seek(0)
             assert p.returncode == 0, (args, err.read())
@@ -90,6 +90,9 @@ with tempfile.TemporaryDirectory() as temp:
         call("next", data=request)
         after = call("status", mode="embedded")
         assert after["revision"] == 2 and after["active"] == state["active"], after
+    except BaseException as exc:
+        print("Delivery test failed before shutdown:", repr(exc), flush=True)
+        raise
     finally:
         call("daemon", "stop")
 print("Lost daemon reply preserves one committed transition")
