@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import queue
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -106,3 +107,5 @@ with tempfile.TemporaryDirectory() as temp:
     finally:
         command("daemon", "stop")
 print("Daemon MCP lock cancellation passed")
+subprocess.run([sys.executable, Path(__file__).with_name("daemon_negotiation.py")],
+               check=True, timeout=60)
