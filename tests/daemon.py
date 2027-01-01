@@ -237,8 +237,8 @@ with tempfile.TemporaryDirectory() as tmp:
                     data.extend(chunk)
                 return bytes(data)
 
-            def exchange(stream, op, args, workspace=None):
-                payload = json.dumps(dict(protocol=1, token=endpoint["token"],
+            def exchange(stream, op, args, workspace=None, protocol=1):
+                payload = json.dumps(dict(protocol=protocol, token=endpoint["token"],
                                           op=op, args=args, workspace=workspace or endpoint["workspace"])).encode()
                 stream.sendall(struct.pack("!I", len(payload)) + payload)
                 size, = struct.unpack("!I", receive_exact(stream, 4))
@@ -246,6 +246,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
             with connect_raw() as stream:
                 assert not exchange(stream, "_hello", {}, workspace="wrong-workspace")["ok"]
+            with connect_raw() as stream:
+                incompatible = exchange(stream, "_hello", {}, protocol=2)
+                assert not incompatible["ok"] and "incompatible protocol" in incompatible["error"]
             # A malformed endpoint must fail closed even in auto mode.
             original = endpoint_file.read_bytes()
             try:
