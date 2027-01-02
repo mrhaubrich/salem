@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import shutil
 import xml.etree.ElementTree as ET
 
 if os.environ.get("SALEM_TEST_NATIVE_SERVICES") != "1":
@@ -61,9 +62,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert xml.find(".//t:Exec/t:Arguments", ns).text == "daemon foreground"
             assert xml.find(".//t:Principal/t:RunLevel", ns).text == "LeastPrivilege"
         run("check-daemon-services", str(binary), ok=False)
+        other = base / binary.name
+        shutil.copy2(binary, other)
+        rejected = subprocess.run([other, "daemon", "uninstall"], cwd=project, env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        assert rejected.returncode != 0, "Another installation removed the registration"
+        run("check-daemon-services", str(binary), ok=False)
         run("daemon", "enable")
         run("daemon", "stop")
-        run("daemon", "disable")
+        run("daemon", "uninstall")
         run("check-daemon-services", str(binary))
         run("daemon", "disable")
     finally:

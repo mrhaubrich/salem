@@ -21,9 +21,11 @@ umask 077
 work=
 stage=
 locked=0
+removal_marker=
 cleanup() {
   if [ -n "$stage" ]; then rm -rf "$stage"; fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
+  if [ -n "$removal_marker" ]; then rm -f "$removal_marker"; fi
   if [ "$locked" = 1 ]; then rm -f "$lock/pid"; rmdir "$lock"; fi
 }
 trap cleanup EXIT
@@ -144,6 +146,9 @@ if [ "$uninstall" = 1 ]; then
   mkdir "$lock" 2>/dev/null || fail 'Salem installation lock unavailable'
   locked=1
   printf '%s\n' "$$" >"$lock/pid"
+  marker="$dest/.salem-removing"
+  (set -C; : >"$marker") 2>/dev/null || fail 'An uninstall is already pending'
+  removal_marker=$marker
   "$bin" daemon uninstall
   "$bin" check-daemon-services "$bin"
   rm -f "$bin"

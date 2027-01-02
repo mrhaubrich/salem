@@ -23,6 +23,7 @@ $lock = Join-Path $InstallDir '.salem-install.lock'
 $tmp = $null
 $stage = $null
 $installLock = $null
+$removalMarker = $null
 
 function Assert-SalemFile($Path) {
     $item = Get-Item -Force -LiteralPath $Path -ErrorAction SilentlyContinue
@@ -157,10 +158,25 @@ try {
             throw 'Resolve the pending upgrade first.'
         }
         $installLock = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'None')
+        $marker = Join-Path $InstallDir '.salem-removing'
+        $markerFile = [IO.File]::Open($marker, 'CreateNew', 'Write', 'None')
+        $removalMarker = $marker
+        $markerFile.Dispose()
         & $bin daemon uninstall
         if ($LASTEXITCODE -ne 0) { throw 'Cannot remove the current daemon registration.' }
         Assert-SalemNoDaemonRegistration $bin
-        Remove-Item -LiteralPath $bin
+        # Windows may retain the executable mapping briefly after graceful stop.
+        # Retry only file removal, never the daemon lifecycle operation.
+        for ($attempt = 0; ; $attempt++) {
+            try {
+                Remove-Item -LiteralPath $bin -ErrorAction Stop
+                break
+            } catch {
+                if ($attempt -ge 19 -or ($_.Exception -isnot [System.IO.IOException] -and
+                    $_.Exception -isnot [System.UnauthorizedAccessException])) { throw }
+                Start-Sleep -Milliseconds 100
+            }
+        }
         Write-Output 'Removed Salem executable. Project data, backups and agent configurations were preserved.'
         return
     }
@@ -293,6 +309,7 @@ try {
     Write-Output "Installed Salem $version at $bin"
     Invoke-SalemAgentSetup
 } finally {
+    if ($removalMarker) { Remove-Item -LiteralPath $removalMarker -ErrorAction SilentlyContinue }
     if ($installLock) { $installLock.Dispose() }
     if ($stage -and [IO.Directory]::Exists($stage)) { Remove-Item -LiteralPath $stage -Recurse -Force }
     if ($tmp -and [IO.Directory]::Exists($tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force }

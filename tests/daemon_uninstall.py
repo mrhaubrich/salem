@@ -47,6 +47,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert installed.exists()
     try:
         run([installed, "daemon", "start"])
+        # A different executable must not stop or remove this installation's daemon.
+        run([binary, "daemon", "uninstall"], ok=False)
+        run([installed, "daemon", "status"])
         if os.name != "nt":
             endpoint, = (base / "runtime").glob("*/endpoint.json")
             run([installed, "daemon", "stop"])
@@ -56,6 +59,10 @@ with tempfile.TemporaryDirectory() as tmp:
             run([installed, "daemon", "uninstall"], ok=False)
             assert protected.read_text() == "untouched"
             endpoint.unlink()
+            marker = install / ".salem-removing"
+            marker.touch()
+            run([installed, "daemon", "start"], ok=False)
+            marker.unlink()
             run([installed, "daemon", "start"])
         run([*command, confirm])
         assert not installed.exists()

@@ -664,6 +664,13 @@ fn foreground() -> Result<()> {
     private_dir(&d)?;
     let lock = open_private(&d.join("daemon.lock"), false)?;
     fs2::FileExt::try_lock_exclusive(&lock).context("daemon already running or starting")?;
+    let executable = std::env::current_exe()?.canonicalize()?;
+    let removal_marker = executable.parent().context("missing executable directory")?.join(".salem-removing");
+    match removal_marker.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+        Ok(_) => bail!("Salem installation is being removed"),
+    }
     let (listener, mut address) = local_transport::bind(&d)?;
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
@@ -677,6 +684,7 @@ fn foreground() -> Result<()> {
     let mut file = open_private(&endpoint, true)?;
     address["token"] = json!(token);
     address["workspace"] = json!(workspace_id()?);
+    address["executable"] = json!(executable);
     file.write_all(&serde_json::to_vec(&address)?)?;
     file.sync_all()?;
     drop(file);
@@ -814,7 +822,22 @@ fn stop(d: &Path) -> Result<Value> {
 // Keep the lock inode and logs so a concurrent starter cannot acquire a
 // different lock for the same workspace.
 fn uninstall(d: &Path, root: &Path) -> Result<Value> {
+    let executable = std::env::current_exe()?.canonicalize()?;
+    crate::daemon_service::verify_owner(&executable, root)?;
+    let endpoint = d.join("endpoint.json");
+    match endpoint.symlink_metadata() {
+        Ok(_) => {
+            let mut contents = String::new();
+            open_private(&endpoint, false)?.take(4096).read_to_string(&mut contents)?;
+            let record: Value = serde_json::from_str(&contents)?;
+            ensure!(record["executable"] == json!(executable),
+                "daemon endpoint belongs to another installation");
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
     stop(d)?;
+    crate::daemon_service::verify_owner(&executable, root)?;
     crate::daemon_service::configure(false, &std::env::current_exe()?, root)?;
     match d.symlink_metadata() {
         Ok(_) => {

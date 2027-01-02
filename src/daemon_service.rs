@@ -303,6 +303,55 @@ pub fn configure(enable: bool, executable: &Path, root: &Path) -> Result<()> {
     }
 }
 
+/// Refuse to remove a registration belonging to another Salem installation.
+pub fn verify_owner(executable: &Path, root: &Path) -> Result<()> {
+    let executable = path_text(executable)?;
+    let root = path_text(root)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::path::PathBuf;
+        let config = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            Some(path) => PathBuf::from(path),
+            None => PathBuf::from(std::env::var_os("HOME").context("HOME unavailable")?).join(".config"),
+        };
+        ensure!(config.is_absolute(), "user configuration directory must be absolute");
+        let file = config.join("systemd/user").join(format!("salem-daemon-{}.service", project_id(root)));
+        if managed_file(&file)? {
+            let expected = format!("ExecStart={} daemon foreground", unit_argument(executable));
+            ensure!(std::fs::read_to_string(file)?.lines().any(|line| line == expected),
+                "daemon registration belongs to another installation");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").context("HOME unavailable")?);
+        ensure!(home.is_absolute(), "HOME must be absolute");
+        let file = home.join("Library/LaunchAgents").join(format!("org.salem.daemon.{}.plist", project_id(root)));
+        if managed_file(&file)? {
+            let expected = format!("<array><string>{}</string><string>daemon</string>", xml(executable));
+            ensure!(std::fs::read_to_string(file)?.contains(&expected),
+                "daemon registration belongs to another installation");
+        }
+    }
+    #[cfg(windows)]
+    {
+        let identity = std::process::Command::new("whoami").output()?;
+        ensure!(identity.status.success(), "cannot determine current user");
+        let user = std::str::from_utf8(&identity.stdout)?.trim();
+        let name = format!("SalemDaemon-{}", project_id(&format!("{user}\0{root}")));
+        let query = std::process::Command::new("schtasks").args(["/Query", "/TN", &name, "/XML"]).output()?;
+        if query.status.success() {
+            let text = task_xml_text(&query.stdout);
+            ensure!(text.contains(MARKER) && text.contains("<Command>")
+                && task_command_matches(&text, executable),
+                "daemon registration belongs to another installation");
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let _ = (executable, root);
+    Ok(())
+}
+
 // Installation must never strand a login registration pointing at a removed
 // executable. Inspect only Salem-owned definitions. Leave them untouched and
 // require the user to disable them from their respective project directories.
