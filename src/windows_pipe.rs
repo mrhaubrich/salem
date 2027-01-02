@@ -307,7 +307,11 @@ fn create(name: &[u16], first: bool) -> io::Result<File> {
         };
         let handle = CreateNamedPipeW(
             name.as_ptr(),
-            3 | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 },
+            3 | if first {
+                FILE_FLAG_FIRST_PIPE_INSTANCE
+            } else {
+                0
+            },
             PIPE_REJECT_REMOTE_CLIENTS,
             255,
             65536,

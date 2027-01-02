@@ -665,7 +665,10 @@ fn foreground() -> Result<()> {
     let lock = open_private(&d.join("daemon.lock"), false)?;
     fs2::FileExt::try_lock_exclusive(&lock).context("daemon already running or starting")?;
     let executable = std::env::current_exe()?.canonicalize()?;
-    let removal_marker = executable.parent().context("missing executable directory")?.join(".salem-removing");
+    let removal_marker = executable
+        .parent()
+        .context("missing executable directory")?
+        .join(".salem-removing");
     match removal_marker.symlink_metadata() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
@@ -828,10 +831,14 @@ fn uninstall(d: &Path, root: &Path) -> Result<Value> {
     match endpoint.symlink_metadata() {
         Ok(_) => {
             let mut contents = String::new();
-            open_private(&endpoint, false)?.take(4096).read_to_string(&mut contents)?;
+            open_private(&endpoint, false)?
+                .take(4096)
+                .read_to_string(&mut contents)?;
             let record: Value = serde_json::from_str(&contents)?;
-            ensure!(record["executable"] == json!(executable),
-                "daemon endpoint belongs to another installation");
+            ensure!(
+                record["executable"] == json!(executable),
+                "daemon endpoint belongs to another installation"
+            );
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),

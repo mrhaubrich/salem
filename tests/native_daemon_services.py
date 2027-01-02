@@ -56,7 +56,9 @@ with tempfile.TemporaryDirectory() as tmp:
         if os.name == "nt":
             task, = windows_tasks() - previous_tasks
             raw = subprocess.check_output(["schtasks", "/Query", "/TN", task, "/XML"])
-            xml = ET.fromstring(raw)
+            encoding = "utf-16" if raw.startswith(b"\xff\xfe") else (
+                "utf-16-le" if raw[1:2] == b"\x00" else "utf-8-sig")
+            xml = ET.fromstring(raw.decode(encoding))
             ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
             assert xml.find(".//t:LogonTrigger/t:UserId", ns) is not None
             assert xml.find(".//t:Exec/t:Arguments", ns).text == "daemon foreground"
