@@ -62,7 +62,14 @@ with tempfile.TemporaryDirectory() as tmp:
             ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
             assert xml.find(".//t:LogonTrigger/t:UserId", ns) is not None
             assert xml.find(".//t:Exec/t:Arguments", ns).text == "daemon foreground"
-            assert xml.find(".//t:Principal/t:RunLevel", ns).text == "LeastPrivilege"
+            # Task Scheduler can omit the default RunLevel from exported XML.
+            level = xml.find(".//t:Principal/t:RunLevel", ns)
+            assert level is None or level.text == "LeastPrivilege"
+            effective = subprocess.check_output(
+                ["pwsh", "-NoProfile", "-Command",
+                 "(Get-ScheduledTask -TaskName $env:SALEM_TEST_TASK).Principal.RunLevel.ToString()"],
+                env=env | {"SALEM_TEST_TASK": task.lstrip("\\")}, text=True)
+            assert effective.strip() == "Limited", effective
         run("check-daemon-services", str(binary), ok=False)
         other = base / binary.name
         shutil.copy2(binary, other)
