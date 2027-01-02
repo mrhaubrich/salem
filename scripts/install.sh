@@ -4,13 +4,15 @@ set -eu
 version=1.2.0
 repo=mrhaubrich/salem
 rollback=0
+uninstall=0
 confirm_stopped=0
 fail() { echo "$*" >&2; exit 1; }
 for arg do
   case "$arg" in
     --rollback) rollback=1 ;;
+    --uninstall) uninstall=1 ;;
     --confirm-stopped) confirm_stopped=1 ;;
-    *) fail "Usage: $0 [--confirm-stopped] [--rollback]" ;;
+    *) fail "Usage: $0 [--confirm-stopped] [--rollback | --uninstall]" ;;
   esac
 done
 dest=${SALEM_INSTALL_DIR:-"$HOME/.local/bin"}
@@ -126,6 +128,28 @@ setup_agents() {
   setup_agent opencode "$xdg/opencode" "$xdg/opencode/opencode.json" "$xdg/opencode/skills"
   if [ "$detected" = 0 ]; then echo 'No supported agent profiles detected.'; fi
 }
+
+if [ "$uninstall" = 1 ]; then
+  [ "$rollback" = 0 ] || fail 'Choose rollback or uninstall'
+  require_stopped
+  [ -d "$dest" ] || fail 'Salem installation directory does not exist'
+  dest=$(cd -P "$dest" && pwd -P)
+  bin="$dest/salem"
+  pending="$dest/.salem-upgrade"
+  lock="$dest/.salem-install.lock"
+  check_file "$bin"
+  [ -x "$bin" ] || fail 'Salem executable not found'
+  case "$("$bin" --version)" in 'salem '*) ;; *) fail 'Unexpected executable' ;; esac
+  [ ! -e "$pending" ] && [ ! -L "$pending" ] || fail 'Resolve the pending upgrade first'
+  mkdir "$lock" 2>/dev/null || fail 'Salem installation lock unavailable'
+  locked=1
+  printf '%s\n' "$$" >"$lock/pid"
+  "$bin" daemon uninstall
+  "$bin" check-daemon-services "$bin"
+  rm -f "$bin"
+  echo 'Removed Salem executable. Project data, backups and agent configurations were preserved.'
+  exit 0
+fi
 
 if [ "$rollback" = 1 ]; then
   [ -d "$dest" ] || fail "Salem installation directory does not exist: $dest"

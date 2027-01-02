@@ -809,6 +809,35 @@ fn stop(d: &Path) -> Result<Value> {
     }
     Ok(json!({"available":false}))
 }
+
+// Unregister this workspace's startup and retire only its owned endpoint.
+// Keep the lock inode and logs so a concurrent starter cannot acquire a
+// different lock for the same workspace.
+fn uninstall(d: &Path, root: &Path) -> Result<Value> {
+    stop(d)?;
+    crate::daemon_service::configure(false, &std::env::current_exe()?, root)?;
+    match d.symlink_metadata() {
+        Ok(_) => {
+            private_dir(d)?;
+            let lock = open_private(&d.join("daemon.lock"), false)?;
+            fs2::FileExt::try_lock_exclusive(&lock)
+                .context("daemon still running; stop it before uninstalling")?;
+            let endpoint = d.join("endpoint.json");
+            match endpoint.symlink_metadata() {
+                Ok(_) => {
+                    let _ = open_private(&endpoint, false)?;
+                    fs::remove_file(endpoint)?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            }
+            local_transport::remove_stale(d)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(json!({"autostart":false,"endpoint_removed":true,"project_data_preserved":true}))
+}
 fn prepare_update(d: &Path, transition: &str, version: Option<&str>) -> Result<Value> {
     ensure!(
         matches!(transition, "activate" | "rollback"),
@@ -860,6 +889,7 @@ pub fn command(sub: &str) -> Result<Value> {
         },
         "start" => start(&d),
         "stop" => stop(&d),
+        "uninstall" => uninstall(&d, &r),
         "restart" => {
             stop(&d)?;
             start(&d)
@@ -875,7 +905,7 @@ pub fn command(sub: &str) -> Result<Value> {
             crate::daemon_service::configure(sub == "enable", &std::env::current_exe()?, &r)?;
             Ok(json!({"autostart":sub=="enable"}))
         }
-        _ => bail!("daemon start|stop|restart|status|enable|disable|logs|doctor|foreground|prepare-update|resume"),
+        _ => bail!("daemon start|stop|restart|status|enable|disable|uninstall|logs|doctor|foreground|prepare-update|resume"),
     }
 }
 

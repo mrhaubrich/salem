@@ -11,6 +11,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 type Handle = *mut c_void;
+const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
+const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
 #[repr(C)]
 struct SecurityAttributes {
     length: u32,
@@ -253,6 +255,16 @@ fn process_sid(pid: Option<u32>) -> io::Result<String> {
         Ok(result)
     }
 }
+
+fn authorize_peer(actual: &str, expected: &str) -> io::Result<()> {
+    if actual != expected {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "unauthorized pipe peer",
+        ));
+    }
+    Ok(())
+}
 fn file(h: Handle) -> io::Result<File> {
     if invalid(h) {
         return Err(last());
@@ -295,8 +307,8 @@ fn create(name: &[u16], first: bool) -> io::Result<File> {
         };
         let handle = CreateNamedPipeW(
             name.as_ptr(),
-            3 | if first { 0x80000 } else { 0 },
-            8,
+            3 | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 },
+            PIPE_REJECT_REMOTE_CLIENTS,
             255,
             65536,
             65536,
@@ -407,13 +419,7 @@ impl Stream {
         if ok == 0 || pid == 0 {
             return Err(last());
         }
-        if process_sid(Some(pid))? != process_sid(None)? {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "unauthorized pipe peer",
-            ));
-        }
-        Ok(())
+        authorize_peer(&process_sid(Some(pid))?, &process_sid(None)?)
     }
     pub fn try_clone(&self) -> io::Result<Self> {
         let stream = Self::new(self.file.try_clone()?, self.server);
@@ -509,5 +515,23 @@ impl Write for Stream {
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_simulated_foreign_peer_identity() {
+        assert_eq!(PIPE_REJECT_REMOTE_CLIENTS, 0x8);
+        assert_eq!(FILE_FLAG_FIRST_PIPE_INSTANCE, 0x0008_0000);
+        assert!(authorize_peer("S-1-5-21-1", "S-1-5-21-1").is_ok());
+        assert_eq!(
+            authorize_peer("S-1-5-21-2", "S-1-5-21-1")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

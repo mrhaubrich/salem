@@ -143,6 +143,29 @@ pub fn cleanup(dir: &Path) {
 #[cfg(windows)]
 pub fn cleanup(_: &Path) {}
 
+/// Remove an abandoned endpoint only after the caller holds the daemon lock.
+#[cfg(unix)]
+pub fn remove_stale(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let path = dir.join("s");
+    match path.symlink_metadata() {
+        Ok(meta) => {
+            ensure!(
+                meta.file_type().is_socket() && meta.uid() == unsafe { libc::geteuid() },
+                "unsafe stale socket"
+            );
+            std::fs::remove_file(path)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+#[cfg(windows)]
+pub fn remove_stale(_: &Path) -> Result<()> {
+    Ok(())
+}
+
 /// Wait for a readable Unix socket without changing shared socket options.
 #[cfg(unix)]
 pub fn read_ready(stream: &Stream, timeout_ms: i32) -> std::io::Result<bool> {

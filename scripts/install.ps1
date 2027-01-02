@@ -6,7 +6,8 @@ param(
     [switch]$NoPath,
     [switch]$NoAgents,
     [switch]$ConfirmStopped,
-    [switch]$Rollback
+    [switch]$Rollback,
+    [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
 $version = '1.2.0'
@@ -144,6 +145,25 @@ function Invoke-SalemAgentSetup {
 }
 
 try {
+    if ($Uninstall) {
+        if ($Rollback) { throw 'Choose rollback or uninstall.' }
+        Assert-SalemStopped
+        Assert-SalemFile $bin
+        Assert-SalemFile $lock
+        if (-not [IO.File]::Exists($bin)) { throw 'Salem executable not found.' }
+        $actual = & $bin --version
+        if ($LASTEXITCODE -ne 0 -or $actual -notlike 'salem *') { throw 'Unexpected executable.' }
+        if (Get-Item -Force -LiteralPath $pending -ErrorAction SilentlyContinue) {
+            throw 'Resolve the pending upgrade first.'
+        }
+        $installLock = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'None')
+        & $bin daemon uninstall
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot remove the current daemon registration.' }
+        Assert-SalemNoDaemonRegistration $bin
+        Remove-Item -LiteralPath $bin
+        Write-Output 'Removed Salem executable. Project data, backups and agent configurations were preserved.'
+        return
+    }
     if ($Rollback) {
         if (-not [IO.Directory]::Exists($InstallDir)) {
             throw "Salem installation directory does not exist: $InstallDir"

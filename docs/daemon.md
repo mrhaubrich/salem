@@ -90,6 +90,21 @@ their service manager's environment. Configure any required environment
 variables there as well. If registration fails partway through, inspect the
 service manager and generated registration before retrying.
 
+## Uninstall
+
+From each project directory that enabled a daemon, run
+`salem daemon uninstall`. This stops the instance, removes its user startup
+registration and retires the owned endpoint while retaining the workspace,
+locks and diagnostic logs. Repeat for every registered project.
+
+After stopping all other Salem CLI and MCP writers, run the installer with
+`--uninstall --confirm-stopped` on Unix or `-Uninstall -ConfirmStopped`
+on Windows. The installer also uninstalls the current directory's daemon and
+refuses to remove the executable if another registration still references it.
+Backups, project data, agent configuration and customized skills are retained.
+Remove agent integrations separately using the existing client removal commands
+if desired.
+
 ## Budgets and configuration
 
 The project may set a qualitative ceiling in `.salem/runtime.json`, for example

@@ -109,3 +109,7 @@ with tempfile.TemporaryDirectory() as temp:
 print("Daemon MCP lock cancellation passed")
 subprocess.run([sys.executable, Path(__file__).with_name("daemon_negotiation.py")],
                check=True, timeout=60)
+for test, timeout in (("daemon_uninstall.py", 120), ("daemon_failure.py", 120),
+                      ("daemon_legacy.py", 720)):
+    subprocess.run([sys.executable, Path(__file__).with_name(test)],
+                   check=True, timeout=timeout)

@@ -39,6 +39,20 @@ startup and shutdown, and 100 ms daemon client p95 on the same workload.
 The native debug CI benchmark enforces these initial limits. Longer idle
 samples and release builds are still needed to characterize production use.
 
+## Approved infrastructure test substitutions
+
+The user approved documented simulations for infrastructure-only tests where
+the available evidence is sufficient. Functional and security requirements
+remain unchanged. The crash/failed-write tests model interrupted publication,
+stale temporary files and cold replay. They cannot establish physical
+power-loss durability, especially on Windows where directory fsync is not
+available. Linux systemd command handling is tested with a disposable
+substitute and headless foreground execution. Windows native pipe ACL and
+same-user tests are supplemented by simulated foreign SID rejection and
+native scheduled-task registration tests. A real remote Windows principal
+and interactive logon are not exercised. Retain these limitations in release
+review and validate on dedicated infrastructure when available.
+
 ## Release gates
 
 - Run the current candidate's native CI and artifact audit. Earlier runs do not

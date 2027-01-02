@@ -1,10 +1,13 @@
 """Opt-in native registration test for disposable hosted CI runners only."""
 import json
+import csv
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 if os.environ.get("SALEM_TEST_NATIVE_SERVICES") != "1":
     print("Native service test requires an explicitly disposable CI runner")
@@ -39,8 +42,24 @@ with tempfile.TemporaryDirectory() as tmp:
             assert (p.returncode == 0) == ok, (args, p.returncode, out.read(), err.read())
             return out.read()
 
+    def windows_tasks():
+        raw = subprocess.check_output(["schtasks", "/Query", "/FO", "CSV", "/NH"])
+        encoding = "utf-16" if raw.startswith(b"\xff\xfe") else (
+            "utf-16-le" if b"\x00" in raw else "mbcs")
+        rows = csv.reader(io.StringIO(raw.decode(encoding)))
+        return {row[0] for row in rows if row and row[0].startswith("\\SalemDaemon-")}
+
     try:
+        previous_tasks = windows_tasks() if os.name == "nt" else set()
         run("daemon", "enable")
+        if os.name == "nt":
+            task, = windows_tasks() - previous_tasks
+            raw = subprocess.check_output(["schtasks", "/Query", "/TN", task, "/XML"])
+            xml = ET.fromstring(raw)
+            ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+            assert xml.find(".//t:LogonTrigger/t:UserId", ns) is not None
+            assert xml.find(".//t:Exec/t:Arguments", ns).text == "daemon foreground"
+            assert xml.find(".//t:Principal/t:RunLevel", ns).text == "LeastPrivilege"
         run("check-daemon-services", str(binary), ok=False)
         run("daemon", "enable")
         run("daemon", "stop")
